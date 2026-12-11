@@ -177,8 +177,8 @@ const
   F_MDB = 0; F_PRIV = 1; F_SCFSI = 2; F_PART23 = 3; F_BIGV = 4; F_GAIN = 5;
   F_SFC = 6; F_WS = 7; F_BT = 8; F_MIX = 9; F_TAB = 10; { 10, 11, 12 }
   F_SUBG = 13; F_R0 = 14; F_R1 = 15; F_PRE = 16; F_SFS = 17; F_C1 = 18; F_CRC = 19;
-  F_QUADS = 20; F_TAIL = 21; F_ODD = 22; F_PIC = 23; F_PICMODE = 24; F_MDBD = 25;
-  N_FIELDS = 26;
+  F_QUADS = 20; F_TAIL = 21; F_ODD = 22; F_PIC = 23; F_PICMODE = 24; F_MDBD = 25; F_GAIND = 26;
+  N_FIELDS = 27;
   { the values' contexts: how many of each }
   N_CAP = 7;      { what the table allows: 1, 2, 3, 5, 7, 15, 15 and linbits }
   N_NB = 8;       { the two values before }
@@ -238,7 +238,8 @@ type
     bmix: TMixer;                                   { the other bytes (version 10) }
     lastFill: array[0..4095] of Byte;               { the last filler's first bits }
     lastFillN: Integer;
-    lastMdbD: Integer;                              { the last main_data_begin's distance (version 10) }
+    lastMdbD: Integer;
+    lastGainZ: array[0..1] of Integer;             { version 10 }                              { the last main_data_begin's distance (version 10) }
     vapm: TAPM;
     lastScf: array[0..1, 0..2, 0..63] of Integer;   { by channel, block kind, place }
     lastScf2: array[0..1, 0..2, 0..63] of Integer;  { the same, a granule further back (version 10) }
@@ -317,6 +318,7 @@ begin
   FillChar(lastFill, SizeOf(lastFill), 0);
   lastFillN := 0;
   lastMdbD := 0;
+  lastGainZ[0] := 0; lastGainZ[1] := 0;
   vapm.Init(16 * 8 * EST_BUCKETS, 7);
   FillChar(lastScf, SizeOf(lastScf), 0);
   FillChar(lastScf2, SizeOf(lastScf2), 0);
@@ -487,7 +489,7 @@ begin
 end;
 
 procedure CodeSideInfo(var m: TModel; var si: TSideInfo; withPart23: Boolean; mdbPred: Integer = -1);
-var g, c, b, i, mask, dd: Integer; p: TGranuleInfo; last: TSideInfo;
+var g, c, b, i, mask, dd, ref, z: Integer; p, p0: TGranuleInfo; last: TSideInfo;
 begin
   last := m.lastSi;
   if mdbPred >= 0 then
@@ -527,7 +529,23 @@ begin
       begin
         if withPart23 then part23 := CodeField(m, part23, 12, F_PART23, p.part23);
         if m.ver < 10 then bigValues := CodeField(m, bigValues, 9, F_BIGV, p.bigValues);
-        globalGain := CodeField(m, globalGain, 8, F_GAIN, p.globalGain);
+        if m.ver >= 10 then
+        begin
+          { version 10: channel 1's in the context of channel 0's, moved
+            as channel 1's was from it the granule before }
+          if c = 0 then ref := p.globalGain
+          else
+          begin
+            if g > 0 then p0 := si.gr[g - 1, 0]
+            else if (last.nGr > 0) then p0 := last.gr[last.nGr - 1, 0]
+            else p0 := Default(TGranuleInfo);
+            ref := si.gr[g, 0].globalGain + p.globalGain - p0.globalGain;
+          end;
+          if ref < 0 then ref := 0 else if ref > 255 then ref := 255;
+          globalGain := CodeField(m, globalGain, 8, F_GAIN, ref);
+        end
+        else
+          globalGain := CodeField(m, globalGain, 8, F_GAIN, p.globalGain);
         if si.lsf then sfCompress := CodeField(m, sfCompress, 9, F_SFC, p.sfCompress)
         else sfCompress := CodeField(m, sfCompress, 4, F_SFC, p.sfCompress);
         winSwitch := CodeField(m, winSwitch, 1, F_WS, p.winSwitch);
