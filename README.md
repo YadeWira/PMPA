@@ -14,7 +14,7 @@ anything is written.
 | Latest release | [![Release][relBadge]][relLink] |
 
 ```sh
-pmpa a song.mp3          # -> song.pmpa, about 16% smaller
+pmpa a song.mp3          # -> song.pmpa, about 19% smaller
 pmpa x song.pmpa         # -> song.mp3, the same file byte for byte
 ```
 
@@ -82,32 +82,38 @@ The command's manual is [doc/CLI.md](doc/CLI.md).
 
 One file at a time, against the recompressors PMPA follows:
 [packMP3](https://github.com/YadeWira/packMP3) 3.0f and
-[packMP2](https://github.com/YadeWira/packMP2) 0.8. Each set's whole output
+[packMP2](https://github.com/YadeWira/packMP2) 0.8, and against
+[balrogg](https://github.com/iczelia/balrogg) 1.7.4 (`-20`, its strongest),
+which recompresses MP3 among other formats. Each set's whole output
 against its input, every file extracted and compared; a file a tool does
 not take counts at its own size ([how, and the details][wBench]).
 
-| set | files | size | packMP3 3.0f | packMP2 0.8 (zpaq 5) | PMPA 0.2.0 |
-|---|---|---|---|---|---|
-| Layer III (MP3), a public sample corpus | 11 | 24.2 MB | 84.36% (stores one as it is) | | **84.12%** |
-| MP3 with a JPEG cover, from archive.org (the first MB of each) | 55 | 56.9 MB | 82.49% (fails on 4) | | **79.60%** |
-| Layer II (MP2), from samples.ffmpeg.org | 53 | 42.9 MB | | 95.39% (18 come back byte for byte) | **72.17%** |
-| Layer I (MP1), from samples.ffmpeg.org | 3 | 1.1 MB | | | **51.58%** |
+| set | files | size | packMP3 3.0f | packMP2 0.8 (zpaq 5) | balrogg 1.7.4 -20 | PMPA 0.6.0 |
+|---|---|---|---|---|---|---|
+| Layer III (MP3), a public sample corpus | 11 | 24.2 MB | 84.36% (stores one as it is) | | 81.63% | **81.11%** |
+| MP3 with a JPEG cover, from archive.org (the first MB of each) | 55 | 56.9 MB | 82.49% (fails on 4) | | 81.98% | **76.63%** |
+| Layer II (MP2), from samples.ffmpeg.org | 53 | 42.9 MB | | 95.39% (18 come back byte for byte) | (does not take them) | **72.15%** |
+| Layer I (MP1), from samples.ffmpeg.org | 3 | 1.1 MB | | | (does not take them) | **51.57%** |
 
 Speed (two Xeon E5-2697A v4, with other work running; "8 at once":
 `pmpa -th 8`, the others 8 processes):
 
-| | packMP3 3.0f, Layer III set | PMPA, Layer III set | packMP2 0.8 (zpaq 5), Layer II set | PMPA, Layer II set |
-|---|---|---|---|---|
-| compress, 1 thread | **8.5 s** | 44.0 s | 156.7 s | **76.9 s** |
-| decompress, 1 thread | **9.6 s** | 19.3 s | 157.0 s | **40.9 s** |
-| compress, 8 at once | **2.5 s** | 8.3 s | 29.7 s | **10.0 s** |
-| decompress, 8 at once | **2.8 s** | 3.6 s | 31.1 s | **5.1 s** |
+| | packMP3 3.0f, Layer III set | balrogg 1.7.4 -20, Layer III set | PMPA, Layer III set | packMP2 0.8 (zpaq 5), Layer II set | PMPA, Layer II set |
+|---|---|---|---|---|---|
+| compress, 1 thread | **8.5 s** | 20.6 s | 69.7 s | 156.7 s | **75.0 s** |
+| decompress, 1 thread | **9.6 s** | 20.9 s | 32.5 s | 157.0 s | **41.1 s** |
+| compress, 8 at once | **2.5 s** | 5.5 s | 22.9 s | 29.7 s | **10.6 s** |
+| decompress, 8 at once | **2.8 s** | 5.8 s | 5.9 s | 31.1 s | **5.3 s** |
 
 PMPA is the smallest on every set and gives every file back byte for byte;
 packMP2 0.8 gives back 18 of the 53 Layer II files byte for byte (34 come
 back different, most short of their last bytes, with exit 0; it refuses
-one), and nothing else we know of recompresses Layer I. packMP3 is about five times as fast to
-compress on one thread; packMP2 with zpaq is slower than PMPA.
+one), and nothing else we know of recompresses Layer I. balrogg comes
+closest on Layer III (82.60% at its default `-8`), takes no Layer I or II,
+and on covers loses to PMPA's recompressing them through PJA. The price of
+PMPA's model (0.6.0's, for Layer III) is time: balrogg compresses about
+3.4 times as fast on one thread, packMP3 about 8 times; packMP2 with zpaq
+is slower than PMPA.
 
 ## Safe by design
 
@@ -137,19 +143,19 @@ cannot tell its failures. What PMPA does not do: repair a damaged `.pmpa`
 
 ## Against archivers
 
-PMPA has no archiver plugin yet (below), so here it is the command, one
-`.pmpa` a file, and the same `.pmpa` files put in a 7-Zip archive, against
+Here PMPA is the command, one `.pmpa` a file, and the same `.pmpa` files
+put in a 7-Zip archive (its 7-Zip plugin is below), against
 the archivers alone: 7-Zip 25.01 `-mx9`, zpaq-std 2.7.2 `-m5` and `-m1`,
 and zstd 1.5.7 `-19` over a tar. One archive per set, 8 threads; every file
 extracted and compared. Size, then the time to write / extract:
 
 | set | PMPA | PMPA, then 7-Zip | 7-Zip | zpaq-std -m5 | zpaq-std -m1 | tar + zstd -19 |
 |---|---|---|---|---|---|---|
-| corpus: every MPEG audio file (24, 31.4 MB) | **82.81%**, 10.1 / 4.6 s | 82.82%, 12.1 / 4.7 s | 95.72%, 2.9 / 0.9 s | 93.55%, 136.7 / 140.9 s | 97.90%, 0.6 / 0.4 s | 95.44%, 6.7 / 0.0 s |
-| MP3 with a cover (55, 56.9 MB) | **79.60%**, 15.3 / 5.8 s | 79.61%, 18.6 / 5.9 s | 95.01%, 5.8 / 1.4 s | 93.30%, 255.6 / 270.6 s | 96.14%, 0.7 / 0.5 s | 94.70%, 8.5 / 0.1 s |
-| MP2 and MP1 from samples.ffmpeg.org (56, 43.9 MB) | 71.66%, 10.6 / 5.4 s | **68.23%**, 12.9 / 5.5 s | 87.35%, 5.1 / 1.3 s | 83.60%, 188.8 / 191.4 s | 94.12%, 0.4 / 0.2 s | 89.58%, 8.3 / 0.1 s |
+| corpus: every MPEG audio file (24, 31.4 MB) | **80.46%**, 18.1 / 6.8 s | 80.46%, 19.3 / 6.9 s | 95.72%, 2.9 / 0.9 s | 93.55%, 136.7 / 140.9 s | 97.90%, 0.6 / 0.4 s | 95.44%, 6.7 / 0.0 s |
+| MP3 with a cover (55, 56.9 MB) | **76.61%**, 22.6 / 9.2 s | 76.62%, 31.1 / 9.1 s | 95.01%, 5.8 / 1.4 s | 93.30%, 255.6 / 270.6 s | 96.14%, 0.7 / 0.5 s | 94.70%, 8.5 / 0.1 s |
+| MP2 and MP1 from samples.ffmpeg.org (56, 43.9 MB) | 71.66%, 10.7 / 5.6 s | **68.22%**, 13.4 / 5.5 s | 87.35%, 5.1 / 1.3 s | 83.60%, 188.8 / 191.4 s | 94.12%, 0.4 / 0.2 s | 89.58%, 8.3 / 0.1 s |
 
-MPEG audio is already compressed: the archivers save 2 to 16%, PMPA 17 to
+MPEG audio is already compressed: the archivers save 2 to 16%, PMPA 19 to
 28%. 7-Zip after PMPA gains nothing on the MP3 sets and 3.4 points on the
 MP2 one. zpaq-std's strongest method comes closest, and is the slowest.
 
@@ -166,7 +172,7 @@ MP2 one. zpaq-std's strongest method comes closest, and is the slowest.
 (in 7-Zip's window: **Parameters** `0=PMPA 1=LZMA2`). PMPA goes first in
 the chain as a filter: it recompresses the runs of MPEG audio frames in
 the solid block, tags included, and passes every other byte on. Extracting
-needs the plugin too. On the three sets above: 82.83%, 79.60% and 69.19%,
+needs the plugin too. On the three sets above: 80.48%, 76.61% and 69.19%,
 where 7-Zip alone makes 95.72%, 95.01% and 87.35% ([details][wLib]).
 
 **[zpaq-std](https://github.com/YadeWira/zpaq-std)**: not yet; a plugin
