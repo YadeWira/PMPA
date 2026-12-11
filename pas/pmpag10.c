@@ -115,8 +115,8 @@ static int32_t qlog(uint32_t v)
 
 #define G_CLS 6         /* long or short blocks; channel 0 or mono, channel 1, side */
 #define G_PQ 24         /* the prediction, qlog of 16 times it */
-#define G_ND 21         /* the decisions of a value */
-enum { D_Z, D_ZC, D_U1, D_M2 = D_U1 + 13, D_M3A, D_M3B0, D_M3B1, D_M4A, D_MR };
+#define G_ND 25         /* the decisions of a value */
+enum { D_Z, D_ZC, D_U1, D_M2 = D_U1 + 13, D_M3A, D_M3B0, D_M3B1, D_M4A, D_M4B0, D_M4B1, D_M4C, D_M5A, D_MR };
 #define G_LIM 127
 #define G_SLIM 255
 #define G_RATE 6
@@ -133,6 +133,7 @@ typedef struct {
     counter_t c7[G_ND][G_CLS][576];
     counter_t c8[G_ND][G_PQ][G_PQ];
     counter_t c9[G_ND][G_PQ][G_PQ];
+    counter_t c10[G_ND][8][8][3];
     counter_t s0[G_CLS][3][3][3][4];
     counter_t s1[576][3][3];
     counter_t s2[G_PQ][3][3][4];
@@ -296,13 +297,13 @@ static int32_t g_tree2(gran_t *g, counter_t *t0, counter_t *t1, counter_t *t2, i
 
 /* a line's contexts */
 typedef struct {
-    int32_t cls, pq, nq, oq, n1c, kpos, n1t, g1, ah, ratio, zr, dq, n2c, n1, k, po, p2;
+    int32_t cls, pq, nq, oq, n1c, kpos, n1t, g1, ah, ratio, zr, dq, n2c, n1, k, po, p2, wb, wp;
 } lctx_t;
 
 static int g_dec(gran_t *g, const lctx_t *x, int id, int bit)
 {
     g10_t *m = g->m;
-    counter_t *c[10];
+    counter_t *c[11];
     c[0] = &m->c.c0[id][x->cls][x->pq][x->nq];
     c[1] = &m->c.c1[id][x->pq][x->oq][x->n1c];
     c[2] = &m->c.c2[id][x->cls][x->kpos][x->n1t];
@@ -313,7 +314,8 @@ static int g_dec(gran_t *g, const lctx_t *x, int id, int bit)
     c[7] = &m->c.c7[id][x->cls][x->k];
     c[8] = &m->c.c8[id][x->po][x->pq];
     c[9] = &m->c.c9[id][x->p2][x->pq];
-    return g_mix3(g, bit, c, 10, m->w[id][x->pq], m->w2[id][x->cls][x->nq], m->w3[id][x->k >> 4][x->n1c], m->apm[id][x->cls][x->nq]);
+    c[10] = &m->c.c10[id][x->wb][x->wp][x->n1t];
+    return g_mix3(g, bit, c, 11, m->w[id][x->pq], m->w2[id][x->cls][x->nq], m->w3[id][x->k >> 4][x->n1c], m->apm[id][x->cls][x->nq]);
 }
 
 /* the cost in bits of lines lo..hi-1 (pairs) with table t, signs left out;
@@ -427,6 +429,12 @@ int32_t pmpac_granule10(gran_t *g)
         x.n1t = n1 > 2 ? 2 : n1;
         x.kpos = k >> 2;
         x.n1 = n1; x.k = k;
+        {
+            int32_t sb2 = 0, sp2 = 0, j2;
+            for (j2 = 1; j2 <= 6 && j2 <= k; j2++) sb2 += cap15(iabs(v[k - j2]));
+            for (j2 = k - 4; j2 <= k + 4; j2++) if (j2 >= 0 && j2 < 576) sp2 += cap15(iabs(pv[j2]));
+            x.wb = nb_bucket(sb2); x.wp = nb_bucket(sp2);
+        }
         /* channel 0's value at this line, at this channel's step */
         if (ov) {
             int32_t ao = iabs(ov[k]);
@@ -475,8 +483,8 @@ int32_t pmpac_granule10(gran_t *g)
                     int id, bv1 = (mag >> bit) & 1;
                     if (L == 2) id = D_M2;
                     else if (L == 3) id = bit == 1 ? D_M3A : (m1 & 1) ? D_M3B1 : D_M3B0;
-                    else if (L == 4 && bit == 2) id = D_M4A;
-                    else id = D_MR;
+                    else if (L == 4) id = bit == 2 ? D_M4A : bit == 1 ? ((m1 & 1) ? D_M4B1 : D_M4B0) : D_M4C;
+                    else id = bit == L - 2 ? D_M5A : D_MR;
                     m1 = m1 * 2 + g_dec(g, &x, id, bv1);
                 }
                 mag = m1;
