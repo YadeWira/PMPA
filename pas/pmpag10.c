@@ -153,8 +153,8 @@ static void g10_tables(void)
 
 #define G_CLS 6         /* long or short blocks; channel 0 or mono, channel 1, side */
 #define G_PQ 24         /* the prediction: 2 log2 of 16 times it */
-#define G_ND 25         /* the decisions of a value */
-enum { D_Z, D_ZC, D_U1, D_M2 = D_U1 + 13, D_M3A, D_M3B0, D_M3B1, D_M4A, D_M4B0, D_M4B1, D_M4C, D_M5A, D_MR };
+#define G_ND 29         /* the decisions of a value */
+enum { D_Z, D_ZC, D_U1, D_M2 = D_U1 + 13, D_M3A, D_M3B0, D_M3B1, D_M4A, D_M4B0, D_M4B1, D_M4C, D_M5A, D_M5B0, D_M5B1, D_M5C0, D_M5C1, D_MR };
 #define G_LIM 127
 #define G_SLIM 255
 #define G_RATE 6
@@ -183,6 +183,8 @@ typedef struct {
     counter_t s3[G_CLS][9][3];
     counter_t s4[2][576][3][3];
     counter_t s5[G_PQ][3][3][3];
+    counter_t s6[G_CLS][3][9][4];        /* the other channel's sign, whether the last two signs both had agreed with it */
+    counter_t s7[3][9][4];               /* the granule before's sign, whether the last two agreed with theirs */
     counter_t e0[2][G_CLS][19][1024];
     counter_t e1[2][2][19][1024];
     counter_t e2[2][1 << 18];
@@ -197,8 +199,8 @@ typedef struct {
     int16_t w[G_PQ][G_ND][16];
     int16_t w2[G_CLS][8][G_ND][16];
     int16_t w3[36][4][G_ND][16];
-    int32_t sw[G_CLS][4][8];
-    int32_t sw2[72][3][8];
+    int32_t sw[G_CLS][4][10];
+    int32_t sw2[72][3][10];
     int32_t ew[2][10][4];
     int32_t apm[G_CLS][8][G_ND][33];
     int32_t apm2[G_PQ][4][G_ND][33];     /* by the prediction and the line's 144 */
@@ -525,7 +527,7 @@ int32_t pmpac_granule10(gran_t *g)
     uint32_t sumx = 0, sump = 0;
     int32_t wsb = 0, wsp = 0;
     lctx_t x;
-    int32_t smin;
+    int32_t smin, ago = 0, agp = 0;
 
     if (!g->decoding) {
         for (nz = 576; nz > 0 && v[nz - 1] == 0; nz--) ;
@@ -638,7 +640,10 @@ int32_t pmpac_granule10(gran_t *g)
                     if (L == 2) id = D_M2;
                     else if (L == 3) id = bit == 1 ? D_M3A : (m1 & 1) ? D_M3B1 : D_M3B0;
                     else if (L == 4) id = bit == 2 ? D_M4A : bit == 1 ? ((m1 & 1) ? D_M4B1 : D_M4B0) : D_M4C;
-                    else id = bit == L - 2 ? D_M5A : D_MR;
+                    else if (bit == L - 2) id = D_M5A;
+                    else if (bit == L - 3) id = (m1 & 1) ? D_M5B1 : D_M5B0;
+                    else if (bit == L - 4) id = (m1 & 1) ? D_M5C1 : D_M5C0;
+                    else id = D_MR;
                     m1 = m1 * 2 + g_dec(g, &lb, id, bv1);
                 }
                 mag = m1;
@@ -646,7 +651,7 @@ int32_t pmpac_granule10(gran_t *g)
         }
         if (mag == 0) v[k] = 0;
         else {
-            counter_t *c[6];
+            counter_t *c[8];
             int32_t spp = sgn3(m->ppv[ch][k]);
             int32_t ma = min3(mag);
             G10_PART(5);
@@ -659,8 +664,13 @@ int32_t pmpac_granule10(gran_t *g)
             c[3] = &m->c.s3[cls][(k > 0 ? sgn3(pv[k - 1]) : 0) * 3 + (k < 575 ? sgn3(pv[k + 1]) : 0)][sp];
             c[4] = &m->c.s4[ch][k][sp][spp];
             c[5] = &m->c.s5[x.pq][sp][spp][so];
-            neg = g_mix3(g, !g->decoding && v[k] < 0, c, 6, m->sw[cls][ma], m->sw2[k >> 3][sp], NULL, NULL);
+            c[6] = &m->c.s6[cls][so][ago][ma];
+            c[7] = &m->c.s7[sp][agp][ma];
+            neg = g_mix3(g, !g->decoding && v[k] < 0, c, 8, m->sw[cls][ma], m->sw2[k >> 3][sp], NULL, NULL);
             v[k] = neg ? -mag : mag;
+            /* the agreements: 1 the same sign, 2 the other */
+            if (so) ago = (ago % 3) * 3 + (sgn3(v[k]) == so ? 1 : 2);
+            if (sp) agp = (agp % 3) * 3 + (sgn3(v[k]) == sp ? 1 : 2);
         }
         sumx += (uint32_t)min32(mag, 4095) * 16;
         sump += pr16;
