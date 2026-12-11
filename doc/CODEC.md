@@ -544,5 +544,6 @@ byte for byte): 84.12% with 0.5.2, 81.11% with version 10 (balrogg 1.7.4:
 (balrogg -20: 81.98%); on the mixed corpus 82.81% -> 80.49%. Layer II does
 not change (71.66%).
 
-It is slower: compressing the Layer III set on one thread takes about 1.5
-times 0.5.2's time.
+It is slower: on the Layer III set, on one thread, 77 s to compress and
+35 s to extract, where 0.5.2 takes 44 s and 21 s (balrogg -20: 22 s and
+23 s).
