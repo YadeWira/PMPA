@@ -188,6 +188,7 @@ const
   V_TABLE_BITS = 20;
   V_INPUTS = 11;  { 10 counters and a bias }
   F_INPUTS = 6;   { the filler: 5 counters and a bias }
+  B_INPUTS = 6;   { the other bytes: 5 counters and a bias }
   S_INPUTS = 10;  { the scalefactors: 4 counters and a bias (9 since version 10) }
   EST_BUCKETS = 14;
   L_INPUTS = 7;   { Layer I and II: 6 counters and a bias }
@@ -234,6 +235,7 @@ type
     curVals: array[0..1] of TGranuleValues;   { this granule's, for the other channel }
     smix: TMixer;
     fmix: TMixer;                                   { the filler (version 10) }
+    bmix: TMixer;                                   { the other bytes (version 10) }
     lastFill: array[0..4095] of Byte;               { the last filler's first bits }
     lastFillN: Integer;
     vapm: TAPM;
@@ -310,6 +312,7 @@ begin
   vmix.Init(V_INPUTS, 16 * EST_BUCKETS, V_MIX_RATE);
   smix.Init(S_INPUTS, 8, V_MIX_RATE);
   fmix.Init(F_INPUTS, 8, V_MIX_RATE);
+  bmix.Init(B_INPUTS, 8, V_MIX_RATE);
   FillChar(lastFill, SizeOf(lastFill), 0);
   lastFillN := 0;
   vapm.Init(16 * 8 * EST_BUCKETS, 7);
@@ -437,9 +440,12 @@ begin
     Result := Result * 2 + m.Bit(Integer((v shr i) and 1), m.lenLow[i], LIMIT_STRUCT);
 end;
 
+procedure CodeBytes10(var m: TModel; var d: TBytes; first, len: Int64); forward;
+
 procedure CodeBytes(var m: TModel; var d: TBytes; first, len: Int64; cls: Integer);
 var i: Int64; prev, node, k, x: Integer;
 begin
+  if (m.ver >= 10) and (cls = 1) then begin CodeBytes10(m, d, first, len); Exit; end;
   { the byte before, but not from before the band: another thread may not
     have decoded it yet }
   if first > m.bandStart then prev := d[first - 1] else prev := 0;
@@ -757,6 +763,36 @@ begin
   end;
   m.lastFillN := IMin(pos, Length(m.lastFill));
   m.lastSlotBit := b - 1;
+end;
+
+{ version 10: bytes that are not MPEG audio (what is between frames, tags
+  PMPA does not model), each bit by the bits of its byte so far and the 0
+  to 4 bytes before (not from before the band) }
+procedure CodeBytes10(var m: TModel; var d: TBytes; first, len: Int64);
+var i: Int64; node, k, x: Integer; h: Cardinal; hs: array[0..4] of Cardinal;
+begin
+  h := 0;
+  i := first - 4;
+  if i < m.bandStart then i := m.bandStart;
+  while i < first do begin h := (h shl 8) or d[i]; Inc(i); end;
+  i := first;
+  while i < first + len do
+  begin
+    x := d[i]; node := 1;
+    for k := 7 downto 0 do
+    begin
+      hs[0] := Hash4(30, Cardinal(node), 0, 0);
+      hs[1] := Hash4(31, Cardinal(node), h and $FF, 0);
+      hs[2] := Hash4(32, Cardinal(node), h and $FFFF, 0);
+      hs[3] := Hash4(33, Cardinal(node), h and $FFFFFF, 0);
+      hs[4] := Hash4(34, Cardinal(node), h, 0);
+      node := node * 2 + Decide(m, m.bmix, (x shr k) and 1, hs, 7 - k);
+    end;
+    x := node - 256;
+    if m.decoding then d[i] := x;
+    h := (h shl 8) or Cardinal(x);
+    Inc(i);
+  end;
 end;
 
 function Cap15(n: Integer): Integer; inline;
