@@ -475,3 +475,74 @@ were: PJA 0.9.8 reads 0.6.x's streams (`pmpa selftest` extracts a version 8
 PMPA 0.5.1 vendors PJA 0.9.9 (its BLAKE3 from B3's pBLAKE3, the same
 hash): on the 55 covers and the 53 samples of `tests/`, the very `.pmpa`
 files 0.5.0 wrote with PJA 0.9.8. Still version 9.
+
+## The stream, version 10: Layer III's values first (`pas/pmpag10.c`)
+
+[balrogg](https://github.com/iczelia/balrogg) (GPL-3; PMPA takes ideas
+from it, never code) showed on 11/12/2026 that MP3 recompresses better when
+a granule's values come before what the side information says about them.
+Version 10 does that, in C, with direct-indexed contexts in place of hashed
+ones. Everything else (Layer I and II, the covers, the container) is
+version 9's.
+
+A modelled Layer III granule:
+
+1. **The extent.** `nz1` (the values up to the last one above 1), then
+   `nz - nz1`, each a 10-bit tree mixing three tables: by the class and the
+   channel's last one (in 32nds), by the channel and a reference (for
+   `nz1`, channel 0's this granule when this is channel 1, else this
+   channel's last `nz`; for the rest, `nz1`), and hashed by the exact last
+   value.
+2. **The values below `nz`.** Each line: zero or not; its bit length as
+   "at least 2^l", one decision a length; the bits below the top one, the
+   first three of each length with their own decisions; the sign. Every
+   decision mixes 13 counters, with the decision last in each table so that
+   a line's decisions share cache lines:
+   the prediction from the granule before, scaled by the change of the
+   quantization step (`(|x|^(4/3) 2^(d/4))^(3/4)`, in 256ths of a log2, by
+   tables), with its neighbours; the two lines before; channel 0's value at
+   this channel's step; the value two granules back, scaled the same way;
+   sums of the 6 lines before and of the granule before's 9 around; how far
+   the end of the region (`nz1`, or `nz` in the count1 part) is; the step
+   above the granule's smallest; the line. Three mixers of 16-bit weights
+   (by the prediction, by the class and the sums, by the line and the
+   sums), averaged, then two APMs (by the class and the neighbours, by the
+   prediction and the line). The weights train in SSE2 where there is SSE2,
+   in C elsewhere: the same numbers. The signs mix 8 counters (the other
+   channel's, the granule before's, the neighbours', and whether the last
+   two signs agreed with the other channel's and with the granule
+   before's).
+3. **The side information the values give.** `big_values` (at least half
+   of `nz1`, rounded up: a flag for that, else a tree), the count1
+   quadruples (at least what reaches `nz`), `region0` and `region1`, each
+   region's table in the context of the table that codes its values in the
+   fewest bits (the encoder's in 96% of regions), the count1 table in the
+   context of the shorter one.
+
+A granule that is not modelled codes those fields as version 9 does.
+
+The rest of a Layer III frame:
+
+- **main_data_begin** as how far before the end of the last main data the
+  frame's starts: 0 when nothing is between them.
+- **The filler** between one frame's main data and the next (LAME writes
+  its name and one byte again and again, from any bit) by its own model:
+  where in the filler the bit is, the bits before it, the last filler's bit
+  at the same place. On a file of 365 KB of filler, 26 KB became 0.4 KB.
+- **Global gain**: channel 1's in the context of channel 0's, moved as it
+  was from it the granule before.
+- **Scalefactors**: also in the context of the scalefactor that keeps the
+  band's last step, of the change of global gain, of the one sent before
+  moved as the granule before's moved between the two bands, and of the
+  band's two granules back.
+- **Bytes that are not MPEG audio** (between frames, tags PMPA does not
+  model): orders 0 to 4 mixed, in place of order 1.
+
+On the 11 Layer III files of the speed set (one thread, every file back
+byte for byte): 84.12% with 0.5.2, 81.11% with version 10 (balrogg 1.7.4:
+82.60% at `-8`, 81.63% at `-20`). On 55 MP3s with covers 79.60% -> 76.63%
+(balrogg -20: 81.98%); on the mixed corpus 82.81% -> 80.49%. Layer II does
+not change (71.66%).
+
+It is slower: compressing the Layer III set on one thread takes about 1.5
+times 0.5.2's time.

@@ -138,16 +138,17 @@ temporary folder and is deleted: nothing is written beside the inputs. A
 
 ### `pmpa selftest`
 
-The binary carries six small samples (`pas/pmpaselftest.inc`, written by
+The binary carries seven small samples (`pas/pmpaselftest.inc`, written by
 `pas/tests/gen_selftest.pas` from `tests/`): the start of a Layer I, a
 Layer II and a Layer III file with CRCs, an MP3 whose ID3v2 tag holds a JPEG
 that goes through PJA, the Layer III one again as stream version 7, the
 stream 0.1.0 wrote, and the cover one as the version 8 `.pmpa` 0.3.x wrote
-(`pas/tests/selftest_v8.pmpa`); and the `.pmpa` each one has to give. On every SIMD
+(`pas/tests/selftest_v8.pmpa`) and as the version 9 one 0.5.2 wrote
+(`pas/tests/selftest_v9.pmpa`); and the `.pmpa` each one has to give. On every SIMD
 path the processor has, with one thread and with two (two decode the
 stream while it is encoded), each is compressed, compared byte for byte
 with its expected `.pmpa` (whose BLAKE3-128 it prints), and extracted back;
-the version 7 and 8 ones are only extracted. `--cpu=PATH` checks that path alone.
+the version 7, 8 and 9 ones are only extracted. `--cpu=PATH` checks that path alone.
 Exit 0 only if every check passed. CI runs it on every platform, and
 `run_tests.sh` checks that the include is the codec's current output.
 
@@ -165,7 +166,7 @@ cpu: Intel(R) Xeon(R) CPU E5-2697A v4 @ 2.60GHz
 cpu_features: sse2 sse4.1 avx2
 cpu_path: avx2
 cpu_paths_supported: plain sse41 avx2
-stream_version: 9
+stream_version: 10
 c_loops: on (Layer III values, Layer I and II samples)
 covers_c_simd_copies: sse41 avx2
 processors: 64
