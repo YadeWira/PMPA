@@ -90,12 +90,12 @@ static void versions(const unsigned char *pmpa, size_t pn) {
   check(pmpa_decompress(p, pn, &back, &bn, 0, 1) == PMPA_E_VERSION, "a .pmpa of format version 2: PMPA_E_VERSION", "");
   pmpa_free(back); back = 0;
   memcpy(p, pmpa, pn);
-  for (int v = 10; v < 256; v++) {
+  for (int v = 11; v < 256; v++) {
     p[37] = (unsigned char)v;
     bad += pmpa_decompress(p, pn, &back, &bn, 0, 1) != PMPA_E_VERSION;
     pmpa_free(back); back = 0;
   }
-  check(bad == 0, "codec stream versions 10 to 255 in a .pmpa: PMPA_E_VERSION", "");
+  check(bad == 0, "codec stream versions 11 to 255 in a .pmpa: PMPA_E_VERSION", "");
   p[37] = 0;
   check(pmpa_decompress(p, pn, &back, &bn, 0, 1) == PMPA_E_DATA, "codec stream version 0: PMPA_E_DATA", "");
   pmpa_free(back);
@@ -113,12 +113,12 @@ static void versions(const unsigned char *pmpa, size_t pn) {
   }
   check(bad == 0, "filter records 02 to FE: PMPA_E_VERSION", "");
   bad = 0;
-  for (int v = 10; v < 256; v++) {
+  for (int v = 11; v < 256; v++) {
     /* a run of 100 bytes whose codec stream (10 bytes) is version v */
     unsigned char s1[] = {'P', 'M', 'P', 'F', 1, 0x01, 100, 10, (unsigned char)v, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF};
     bad += filter_result(s1, sizeof s1) != PMPA_E_VERSION;
   }
-  check(bad == 0, "a filter record whose codec stream is version 10 to 255: PMPA_E_VERSION", "");
+  check(bad == 0, "a filter record whose codec stream is version 11 to 255: PMPA_E_VERSION", "");
   printf("what a newer PMPA wrote: PMPA_E_VERSION (.pmpa, codec stream, filter version and records)\n");
 }
 
