@@ -132,6 +132,7 @@ typedef struct {
     counter_t c6[G_ND][G_PQ][16][3];
     counter_t c7[G_ND][G_CLS][576];
     counter_t c8[G_ND][G_PQ][G_PQ];
+    counter_t c9[G_ND][G_PQ][G_PQ];
     counter_t s0[G_CLS][3][3][3][4];
     counter_t s1[576][3][3];
     counter_t s2[G_PQ][3][3][4];
@@ -150,12 +151,15 @@ typedef struct {
 typedef struct {
     g10c_t c;
     int32_t w[G_ND][G_PQ][12];
+    int32_t w2[G_ND][G_CLS][8][12];
+    int32_t w3[G_ND][36][4][12];
     int32_t sw[G_CLS][4][8];
     int32_t ew[2][10][4];
     int32_t apm[G_ND][G_CLS][8][33];
     /* by channel: the granule before's */
     int32_t ppv[2][576];
-    int32_t st0[576];             /* channel 0's steps, this granule */          /* the granule before the one before */
+    int32_t st0[576];
+    int32_t ppst[2][576];         /* and its steps */             /* channel 0's steps, this granule */          /* the granule before the one before */
     int32_t prevNz[2], prevNz1[2], prevR0[2], bvPrev[2], qPrev[2], tEqPrev[2], c1Prev[2];
 } g10_t;
 
@@ -169,6 +173,10 @@ void pmpac_g10_init(g10_t *m)
     for (i = 0; i < n; i++) { c[i].p = 32768; c[i].n = 0; c[i].pad = 0; }
     w = &m->w[0][0][0];
     for (i = 0; i < sizeof(m->w) / 4; i++) w[i] = G_INIT_W;
+    w = &m->w2[0][0][0][0];
+    for (i = 0; i < sizeof(m->w2) / 4; i++) w[i] = G_INIT_W;
+    w = &m->w3[0][0][0][0];
+    for (i = 0; i < sizeof(m->w3) / 4; i++) w[i] = G_INIT_W;
     w = &m->sw[0][0][0];
     for (i = 0; i < sizeof(m->sw) / 4; i++) w[i] = 16000;
     w = &m->ew[0][0][0];
@@ -177,7 +185,7 @@ void pmpac_g10_init(g10_t *m)
     for (i = 0; i < sizeof(m->apm) / 4; i += 33)
         for (j = 0; j < 33; j++) w[i + j] = squash((j - 16) * 128) * 16;
     for (j = 0; j < 2; j++) {
-        for (i = 0; i < 576; i++) m->ppv[j][i] = 0;
+        for (i = 0; i < 576; i++) m->ppv[j][i] = m->ppst[j][i] = 0;
         m->prevNz[j] = m->prevNz1[j] = m->prevR0[j] = 0;
         m->bvPrev[j] = m->qPrev[j] = m->tEqPrev[j] = m->c1Prev[j] = 0;
     }
@@ -217,13 +225,23 @@ static int g_one(gran_t *g, int bit, counter_t *c, int lim)
     return r;
 }
 
-/* n counters mixed by w (n + 1 weights), then the APM apm (33) if not NULL */
-static int g_mix(gran_t *g, int bit, counter_t **c, int n, int32_t *w, int32_t *apm)
+/* n counters mixed by w (n + 1 weights) and, if not NULL, w2 (the two
+   averaged), then the APM apm (33) if not NULL */
+static int g_mix3(gran_t *g, int bit, counter_t **c, int n, int32_t *w, int32_t *w2, int32_t *w3, int32_t *apm)
 {
-    int32_t x[12], pr, st, wt, idx = 0, pa, p, r, i;
+    int32_t x[12], pr, pr1 = 0, pr2 = 0, pr3 = 0, d1, d2, d3 = 0, st, wt, idx = 0, pa, p, r, i;
     for (i = 0; i < n; i++) x[i] = T.stretch[c[i]->p >> 4];
     x[n] = 256;
-    pr = squash(dot(x, w, n + 1));
+    d1 = dot(x, w, n + 1);
+    if (w3) {
+        d2 = dot(x, w2, n + 1); d3 = dot(x, w3, n + 1);
+        pr1 = squash(d1); pr2 = squash(d2); pr3 = squash(d3);
+        pr = squash(((d1 + d2 + d3) * 21845) >> 16);
+    } else if (w2) {
+        d2 = dot(x, w2, n + 1);
+        pr1 = squash(d1); pr2 = squash(d2);
+        pr = squash((d1 + d2) >> 1);
+    } else pr = squash(d1);
     if (apm) {
         st = T.stretch[pr] + 2048;
         wt = st & 127;
@@ -235,10 +253,19 @@ static int g_mix(gran_t *g, int bit, counter_t **c, int n, int32_t *w, int32_t *
     } else p = pr * 16;
     if (p < 1) p = 1; else if (p > 65535) p = 65535;
     r = g_bit(g, bit, p);
-    train(x, w, n + 1, ((r << 12) - pr) * G_RATE);
+    if (w2) {
+        train(x, w, n + 1, ((r << 12) - pr1) * G_RATE);
+        train(x, w2, n + 1, ((r << 12) - pr2) * G_RATE);
+        if (w3) train(x, w3, n + 1, ((r << 12) - pr3) * G_RATE);
+    } else train(x, w, n + 1, ((r << 12) - pr) * G_RATE);
     if (apm) apm[idx] += ((r ? 65535 : 0) - apm[idx]) >> 7;
     for (i = 0; i < n; i++) counter_update(c[i], r, G_LIM);
     return r;
+}
+
+static int g_mix(gran_t *g, int bit, counter_t **c, int n, int32_t *w, int32_t *apm)
+{
+    return g_mix3(g, bit, c, n, w, NULL, NULL, apm);
 }
 
 /* a number of nbits bits, most significant first, each by its node */
@@ -266,13 +293,13 @@ static int32_t g_tree2(gran_t *g, counter_t *t0, counter_t *t1, counter_t *t2, i
 
 /* a line's contexts */
 typedef struct {
-    int32_t cls, pq, nq, oq, n1c, kpos, n1t, g1, ah, ratio, zr, dq, n2c, n1, k, po;
+    int32_t cls, pq, nq, oq, n1c, kpos, n1t, g1, ah, ratio, zr, dq, n2c, n1, k, po, p2;
 } lctx_t;
 
 static int g_dec(gran_t *g, const lctx_t *x, int id, int bit)
 {
     g10_t *m = g->m;
-    counter_t *c[9];
+    counter_t *c[10];
     c[0] = &m->c.c0[id][x->cls][x->pq][x->nq];
     c[1] = &m->c.c1[id][x->pq][x->oq][x->n1c];
     c[2] = &m->c.c2[id][x->cls][x->kpos][x->n1t];
@@ -282,7 +309,8 @@ static int g_dec(gran_t *g, const lctx_t *x, int id, int bit)
     c[6] = &m->c.c6[id][x->pq][x->n1][x->oq > 2 ? 2 : x->oq];
     c[7] = &m->c.c7[id][x->cls][x->k];
     c[8] = &m->c.c8[id][x->po][x->pq];
-    return g_mix(g, bit, c, 9, m->w[id][x->pq], m->apm[id][x->cls][x->nq]);
+    c[9] = &m->c.c9[id][x->p2][x->pq];
+    return g_mix3(g, bit, c, 10, m->w[id][x->pq], m->w2[id][x->cls][x->nq], m->w3[id][x->k >> 4][x->n1c], m->apm[id][x->cls][x->nq]);
 }
 
 /* the cost in bits of lines lo..hi-1 (pairs) with table t, signs left out;
@@ -403,6 +431,12 @@ int32_t pmpac_granule10(gran_t *g)
             x.po = qlog(pred16(P43[ao], m->st0[k] - g->steps[k]));
             if (x.po > G_PQ - 2) x.po = G_PQ - 2;
         } else x.po = G_PQ - 1;
+        {
+            int32_t a2 = iabs(m->ppv[ch][k]);
+            if (a2 > 4095) a2 = 4095;
+            x.p2 = qlog(pred16(P43[a2], m->ppst[ch][k] - g->steps[k]));
+            if (x.p2 > G_PQ - 1) x.p2 = G_PQ - 1;
+        }
 
         a = k < 575 ? iabs(pv[k + 1]) : 0;
         if (k < 574 && iabs(pv[k + 2]) > a) a = iabs(pv[k + 2]);
@@ -519,7 +553,7 @@ int32_t pmpac_granule10(gran_t *g)
     g->count1Table = t;
 
     m->prevNz[ch] = nz; m->prevNz1[ch] = nz1;
-    for (k = 0; k < 576; k++) m->ppv[ch][k] = pv[k];
+    for (k = 0; k < 576; k++) { m->ppv[ch][k] = pv[k]; m->ppst[ch][k] = g->prevStep[k]; }
     if (ch == 0) for (k = 0; k < 576; k++) m->st0[k] = g->steps[k];
     return 1;
 }
