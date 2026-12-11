@@ -27,7 +27,7 @@ procedure UseCLoops;
 
 implementation
 
-uses SysUtils, pmpaarith, pmpamodel, pmpacodec;
+uses SysUtils, pmpaarith, pmpamodel, pmpacodec, pmpahuff;
 
 {$L pmpal3c.o}
 
@@ -45,6 +45,10 @@ function pmpac_values(var s: TValuesC): LongInt; cdecl; external;
 function pmpac_layout(k: LongInt): LongInt; cdecl; external;
 function pmpac_samples(var s: TSamplesC): LongInt; cdecl; external;
 function pmpac_compiler: PAnsiChar; cdecl; external;
+procedure pmpac_huff(len: PByte; off, size, lin: PLongInt; c1a, c1b: LongInt); cdecl; external;
+function pmpac_g10_size: LongInt; cdecl; external;
+procedure pmpac_g10_init(m: Pointer); cdecl; external;
+function pmpac_granule10(var g: TGranC): LongInt; cdecl; external;
 
 { n bytes of the encoder's output, as TArithEncoder.Encode writes them }
 procedure Put(ctx: Pointer; b: PByte; n: SizeInt); cdecl;
@@ -68,7 +72,7 @@ begin
 end;
 
 function LayoutOk: Boolean;
-var a: TValuesC; e: TEncC; d: TDecC; sm: TSamplesC;
+var a: TValuesC; e: TEncC; d: TDecC; sm: TSamplesC; gr: TGranC;
 begin
   Result :=
     (pmpac_layout(0) = SizeOf(TValuesC)) and (pmpac_layout(1) = PtrUInt(@a.dg) - PtrUInt(@a)) and
@@ -78,7 +82,9 @@ begin
     (pmpac_layout(8) = SizeOf(TTablesC)) and (pmpac_layout(9) = SizeOf(TCounter)) and
     (SizeOf(TCounter) = SizeOf(TAdaptiveBit)) and
     (pmpac_layout(10) = SizeOf(TSamplesC)) and (pmpac_layout(11) = PtrUInt(@sm.vt) - PtrUInt(@sm)) and
-    (pmpac_layout(12) = PtrUInt(@sm.dec) - PtrUInt(@sm));
+    (pmpac_layout(12) = PtrUInt(@sm.dec) - PtrUInt(@sm)) and
+    (pmpac_layout(13) = SizeOf(TGranC)) and (pmpac_layout(14) = PtrUInt(@gr.ch) - PtrUInt(@gr)) and
+    (pmpac_layout(15) = PtrUInt(@gr.enc) - PtrUInt(@gr));
 end;
 
 var
@@ -107,5 +113,12 @@ initialization
   t.putFn := @Put; t.getFn := @Get;
   t.stretchT := @STRETCH_T[0]; t.recip := @RECIP[0]; t.reciprocal := @RECIPROCAL[0];
   pmpac_tables(t);
+  pmpac_huff(@HUFF_LEN[0], @HUFF_OFFSET[0], @HUFF_SIZE[0], @LINBITS[0], COUNT1_A, COUNT1_B);
+  if LayoutOk then
+  begin
+    Granule10C := @pmpac_granule10;
+    G10SizeC := @pmpac_g10_size;
+    G10InitC := @pmpac_g10_init;
+  end;
   if GetEnvironmentVariable('PMPA_NOC') <> '1' then UseCLoops;
 end.

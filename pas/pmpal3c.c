@@ -44,12 +44,14 @@ static tables_t T;
 static int16_t SQUASH_T[4095];              /* squash(d) for d = -2047..2047 */
 
 static int32_t squash_calc(int32_t d);
+static void g10_tables(void);
 
 void pmpac_tables(const tables_t *t)
 {
     int32_t d;
     T = *t;
     for (d = -2047; d <= 2047; d++) SQUASH_T[d + 2047] = (int16_t)squash_calc(d);
+    g10_tables();
 }
 
 /* ---------- the coder ---------- */
@@ -512,11 +514,13 @@ int32_t pmpac_samples(samples_t *s)
     return 1;
 }
 
+#include "pmpag10.c"
+
 /* the structs' layout, for pmpac.pas to compare with its records before it
    uses any of this: 0 sizeof(values_t), 1 its dg, 2 its vt, 3 its dec,
    4 sizeof(enc_t), 5 enc_t's buf, 6 sizeof(dec_t), 7 dec_t's live,
    8 sizeof(tables_t), 9 sizeof(counter_t), 10 sizeof(samples_t), 11 its
-   vt, 12 its dec */
+   vt, 12 its dec, 13 sizeof(gran_t), 14 its ch, 15 its enc */
 int32_t pmpac_layout(int32_t k)
 {
     switch (k) {
@@ -533,6 +537,9 @@ int32_t pmpac_layout(int32_t k)
         case 10: return (int32_t)sizeof(samples_t);
         case 11: return (int32_t)offsetof(samples_t, vt);
         case 12: return (int32_t)offsetof(samples_t, dec);
+        case 13: return (int32_t)sizeof(gran_t);
+        case 14: return (int32_t)offsetof(gran_t, ch);
+        case 15: return (int32_t)offsetof(gran_t, enc);
     }
     return -1;
 }

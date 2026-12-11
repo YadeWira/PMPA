@@ -51,7 +51,7 @@ interface
 uses SysUtils, pmpampeg, pmpal3, pmpahuff, pmpal12;
 
 const
-  STREAM_VERSION = 9;
+  STREAM_VERSION = 10;
   PMPA_VERSION = '0.5.2';
 
 type
@@ -106,6 +106,21 @@ type
     dec: ^TDecC;
   end;
   TSamplesFn = function(var s: TSamplesC): LongInt; cdecl;
+  { stream version 10's Layer III granule (pmpag10.c's gran_t) }
+  TGranC = record
+    v, pv, ov, steps, prevStep, bounds: PLongInt;
+    m: Pointer;
+    ch, cls, winSwitch, r1fixed: LongInt;
+    bigValues, quads: LongInt;
+    table: array[0..2] of LongInt;
+    region0, region1, count1Table: LongInt;
+    decoding, pad: LongInt;
+    enc: ^TEncC;
+    dec: ^TDecC;
+  end;
+  TGranFn = function(var g: TGranC): LongInt; cdecl;
+  TG10SizeFn = function: LongInt; cdecl;
+  TG10InitFn = procedure(m: Pointer); cdecl;
 
 var
   { Version 7 cuts a file into bands, each coded with a model of its own, so
@@ -120,6 +135,12 @@ var
   ValuesC: TValuesFn = nil;
   { and Layer I and II's samples }
   SamplesC: TSamplesFn = nil;
+  { stream version 10's Layer III granules: in C only (pmpac.pas sets them,
+    whatever PMPA_NOC says); nil: a program without the C cannot code
+    them }
+  Granule10C: TGranFn = nil;
+  G10SizeC: TG10SizeFn = nil;
+  G10InitC: TG10InitFn = nil;
 
 { for the tests: the stream of d in an earlier version (1 to STREAM_VERSION),
   not verified; nil if d has no MPEG audio frame }
@@ -215,6 +236,11 @@ type
     lastScf: array[0..1, 0..2, 0..63] of Integer;   { by channel, block kind, place }
     scf: array[0..1, 0..63] of Integer;             { the last granule's of each channel, whole }
     prevStep: array[0..1, 0..575] of Integer;
+    { version 10: the C model of Layer III granules (pmpag10.c), and each
+      channel's last granule (the side information's contexts when a
+      granule is not modelled) }
+    g10: TBytes;
+    lastGi: array[0..1] of TGranuleInfo;
     { version 5: Layer I and II }
     lmix: TMixer;
     l12modelled, oddCode: TAdaptiveBit;
@@ -276,6 +302,8 @@ begin
   smix.Init(S_INPUTS, 8, V_MIX_RATE);
   vapm.Init(16 * 8 * EST_BUCKETS, 7);
   FillChar(lastScf, SizeOf(lastScf), 0);
+  FillChar(lastGi, SizeOf(lastGi), 0);
+  g10 := nil;
   FillChar(scf, SizeOf(scf), 0);
   FillChar(prevStep, SizeOf(prevStep), 0);
   lmix.Init(L_INPUTS, 32 + 4 * 32, V_MIX_RATE);
@@ -463,7 +491,7 @@ begin
       with si.gr[g, c] do
       begin
         if withPart23 then part23 := CodeField(m, part23, 12, F_PART23, p.part23);
-        bigValues := CodeField(m, bigValues, 9, F_BIGV, p.bigValues);
+        if m.ver < 10 then bigValues := CodeField(m, bigValues, 9, F_BIGV, p.bigValues);
         globalGain := CodeField(m, globalGain, 8, F_GAIN, p.globalGain);
         if si.lsf then sfCompress := CodeField(m, sfCompress, 9, F_SFC, p.sfCompress)
         else sfCompress := CodeField(m, sfCompress, 4, F_SFC, p.sfCompress);
@@ -472,10 +500,11 @@ begin
         begin
           blockType := CodeField(m, blockType, 2, F_BT, p.blockType);
           mixed := CodeField(m, mixed, 1, F_MIX, p.mixed);
-          for i := 0 to 1 do table[i] := CodeField(m, table[i], 5, F_TAB + i, p.table[i]);
+          if m.ver < 10 then
+            for i := 0 to 1 do table[i] := CodeField(m, table[i], 5, F_TAB + i, p.table[i]);
           for i := 0 to 2 do subGain[i] := CodeField(m, subGain[i], 3, F_SUBG, p.subGain[i]);
         end
-        else
+        else if m.ver < 10 then
         begin
           for i := 0 to 2 do table[i] := CodeField(m, table[i], 5, F_TAB + i, p.table[i]);
           region0 := CodeField(m, region0, 4, F_R0, p.region0);
@@ -483,7 +512,7 @@ begin
         end;
         if not si.lsf then preflag := CodeField(m, preflag, 1, F_PRE, p.preflag);
         sfScale := CodeField(m, sfScale, 1, F_SFS, p.sfScale);
-        count1Table := CodeField(m, count1Table, 1, F_C1, p.count1Table);
+        if m.ver < 10 then count1Table := CodeField(m, count1Table, 1, F_C1, p.count1Table);
       end;
     end;
   m.lastSi := si;
@@ -1129,6 +1158,102 @@ end;
   which the side information did not carry: a modelled granule's is its
   scalefactors, its values coded again and its tail; another's is given.
   False if the stream is damaged. }
+{ version 10: the side information a modelled granule's values give, for a
+  granule that is not modelled, as version 9 codes it }
+procedure CodeDeferred(var m: TModel; var gi: TGranuleInfo; c: Integer);
+var i: Integer; p: TGranuleInfo;
+begin
+  p := m.lastGi[c];
+  gi.bigValues := CodeField(m, gi.bigValues, 9, F_BIGV, p.bigValues);
+  if gi.winSwitch = 1 then
+    for i := 0 to 1 do gi.table[i] := CodeField(m, gi.table[i], 5, F_TAB + i, p.table[i])
+  else
+  begin
+    for i := 0 to 2 do gi.table[i] := CodeField(m, gi.table[i], 5, F_TAB + i, p.table[i]);
+    gi.region0 := CodeField(m, gi.region0, 4, F_R0, p.region0);
+    gi.region1 := CodeField(m, gi.region1, 3, F_R1, p.region1);
+  end;
+  gi.count1Table := CodeField(m, gi.count1Table, 1, F_C1, p.count1Table);
+end;
+
+{ version 10: a granule's values, then its big values, quads, regions and
+  tables (pmpag10.c) }
+function CodeGranule10(var m: TModel; var v: TGranuleValues; var gi: TGranuleInfo;
+  const hd: TMpegHeader; var quads: Integer; c: Integer): Boolean;
+var
+  i, sf, mult, step, r1, r2: Integer; place, win: TValuePlaces;
+  steps: array[0..575] of LongInt; bounds: array[0..22] of LongInt;
+  a: TGranC; e: TEncC; dc: TDecC; ok: LongInt;
+begin
+  if not Assigned(Granule10C) then
+    raise Exception.Create('pmpa: stream version 10 needs the C part (pmpac)');
+  if Length(m.g10) = 0 then
+  begin
+    SetLength(m.g10, G10SizeC());
+    G10InitC(@m.g10[0]);
+  end;
+  { each value's quantization step, in quarters of the scale's log2 }
+  ValuePlaces(gi, hd, place, win);
+  if gi.sfScale = 0 then mult := 2 else mult := 4;
+  for i := 0 to 575 do
+  begin
+    if place[i] >= 0 then sf := m.scf[c, place[i]] else sf := 0;
+    if (gi.preflag = 1) and ((gi.winSwitch = 0) or (gi.blockType <> 2)) and (place[i] >= 0) then
+      Inc(sf, PRETAB[place[i]]);
+    step := gi.globalGain - mult * sf;
+    if (gi.winSwitch = 1) and (gi.blockType = 2) then Dec(step, 8 * gi.subGain[win[i]]);
+    steps[i] := step;
+  end;
+  bounds[0] := 0;
+  for i := 0 to 21 do bounds[i + 1] := bounds[i] + SFB_LONG[hd.ver, hd.rateIndex, i];
+  a := Default(TGranC);
+  a.v := @v[0]; a.pv := @m.prevVals[c][0];
+  if c = 1 then a.ov := @m.curVals[0][0] else a.ov := nil;
+  a.steps := @steps[0]; a.prevStep := @m.prevStep[c, 0]; a.bounds := @bounds[0];
+  a.m := @m.g10[0];
+  a.ch := c;
+  if (gi.winSwitch = 1) and (gi.blockType = 2) then a.cls := 3 else a.cls := 0;
+  if c = 1 then
+    if (hd.mode = 1) and (hd.modeExt and 2 <> 0) then Inc(a.cls, 2) else Inc(a.cls);
+  a.winSwitch := gi.winSwitch;
+  if gi.winSwitch = 1 then
+  begin
+    Regions(gi, hd, r1, r2);
+    a.r1fixed := r1;
+  end;
+  a.bigValues := gi.bigValues; a.quads := quads;
+  for i := 0 to 2 do a.table[i] := gi.table[i];
+  a.region0 := gi.region0; a.region1 := gi.region1; a.count1Table := gi.count1Table;
+  a.decoding := Ord(m.decoding);
+  if m.decoding then
+  begin
+    dc.x1 := m.dec.x1; dc.x2 := m.dec.x2; dc.x := m.dec.x;
+    if Length(m.dec.d) > 0 then dc.d := @m.dec.d[0] else dc.d := nil;
+    dc.len := Length(m.dec.d); dc.p := m.dec.p; dc.live := Pointer(m.dec.live);
+    a.dec := @dc;
+    ok := Granule10C(a);
+    m.dec.x1 := dc.x1; m.dec.x2 := dc.x2; m.dec.x := dc.x; m.dec.p := dc.p;
+  end
+  else
+  begin
+    e.x1 := m.enc.x1; e.x2 := m.enc.x2; e.ctx := @m.enc; e.n := 0;
+    a.enc := @e;
+    ok := Granule10C(a);
+    m.enc.x1 := e.x1; m.enc.x2 := e.x2;
+    if e.n > 0 then PutEncoded(m.enc, @e.buf[0], e.n);
+  end;
+  if ok = 0 then Exit(False);
+  gi.bigValues := a.bigValues; quads := a.quads;
+  for i := 0 to 2 do gi.table[i] := a.table[i];
+  if gi.winSwitch = 0 then begin gi.region0 := a.region0; gi.region1 := a.region1; end;
+  gi.count1Table := a.count1Table;
+  m.prevVals[c] := v;
+  m.curVals[c] := v;
+  m.lastGain[c] := gi.globalGain;
+  for i := 0 to 575 do m.prevStep[c, i] := steps[i];
+  Result := True;
+end;
+
 function CodeGranule4(var m: TModel; var d: TBytes; var run: TRun; var si: TSideInfo;
   g, c: Integer; b: Int64; const hd: TMpegHeader): Boolean;
 var
@@ -1159,6 +1284,11 @@ begin
   Part(0);
   if m.Bit(Ord(ok), m.modelled, LIMIT_STRUCT) = 0 then
   begin
+    if m.ver >= 10 then
+    begin
+      CodeDeferred(m, si.gr[g, c], c);
+      m.lastGi[c] := si.gr[g, c];
+    end;
     p23 := CodeField(m, p23, 12, F_PART23, m.lastPart23[c]);
     m.lastPart23[c] := p23;
     if b + p23 > slotEnd then Exit;
@@ -1170,12 +1300,20 @@ begin
   if b + p2 > slotEnd then Exit;
   Part(4);
   CodeScalefactors(m, d, run, si, g, c, b, p2, hd);
+  if m.ver >= 10 then
+  begin
+    if not CodeGranule10(m, v, si.gr[g, c], hd, quads, c) then Exit;
+    m.lastGi[c] := si.gr[g, c];
+  end
+  else
+  begin
   { the quadruples, predicted from where the last granule's values ended }
   pq := (m.lastQuads[c] - 2 * si.gr[g, c].bigValues) div 4;
   if pq < 0 then pq := 0 else if pq > 255 then pq := 255;
   quads := CodeField(m, quads, 8, F_QUADS, pq);
   m.lastQuads[c] := 2 * si.gr[g, c].bigValues + 4 * quads;
   if not CodeValues4(m, v, si.gr[g, c], hd, quads, c, si.nCh) then Exit;
+  end;
   w.Init(64);
   if not EncodeValues(v, quads, si.gr[g, c], hd, w) then Exit;
   L := Integer(w.pos);
@@ -1620,6 +1758,11 @@ begin
       for g := 0 to si.nGr - 1 do
         for c := 0 to si.nCh - 1 do
         begin
+          if ver >= 10 then
+          begin
+            CodeDeferred(m, si.gr[g, c], c);
+            m.lastGi[c] := si.gr[g, c];
+          end;
           si.gr[g, c].part23 := CodeField(m, si.gr[g, c].part23, 12, F_PART23, m.lastPart23[c]);
           m.lastPart23[c] := si.gr[g, c].part23;
         end;
