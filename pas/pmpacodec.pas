@@ -187,7 +187,7 @@ const
   { version 4 }
   V_TABLE_BITS = 20;
   V_INPUTS = 11;  { 10 counters and a bias }
-  S_INPUTS = 5;   { the scalefactors: 4 counters and a bias }
+  S_INPUTS = 8;   { the scalefactors: 4 counters and a bias (7 since version 10) }
   EST_BUCKETS = 14;
   L_INPUTS = 7;   { Layer I and II: 6 counters and a bias }
   { MPEG-1's preemphasis, added to a long band's scalefactor when preflag }
@@ -241,6 +241,10 @@ type
       granule is not modelled) }
     g10: TBytes;
     lastGi: array[0..1] of TGranuleInfo;
+    { each band's step (global gain less its scalefactor) and the global
+      gain, the last granule of each channel and block kind }
+    lastStepB: array[0..1, 0..2, 0..63] of Integer;
+    lastGainS: array[0..1] of Integer;
     { version 5: Layer I and II }
     lmix: TMixer;
     l12modelled, oddCode: TAdaptiveBit;
@@ -303,6 +307,8 @@ begin
   vapm.Init(16 * 8 * EST_BUCKETS, 7);
   FillChar(lastScf, SizeOf(lastScf), 0);
   FillChar(lastGi, SizeOf(lastGi), 0);
+  FillChar(lastStepB, SizeOf(lastStepB), 0);
+  FillChar(lastGainS, SizeOf(lastGainS), 0);
   g10 := nil;
   FillChar(scf, SizeOf(scf), 0);
   FillChar(prevStep, SizeOf(prevStep), 0);
@@ -1038,12 +1044,26 @@ end;
   its place, the same place in the last granule of this kind and channel
   (ps), the scalefactor sent before it (pq) and the other channel's at the
   same place (po) }
-function CodeScf(var m: TModel; v, width, kind, place, ps, pq, po: Integer): Integer;
-var bit, node: Integer; hs: array[0..3] of Cardinal;
+function CodeScf(var m: TModel; v, width, kind, place, ps, pq, po: Integer; sp: Integer = -1; dgg: Integer = 0): Integer;
+var bit, node: Integer; hs: array[0..3] of Cardinal; hx: array[0..6] of Cardinal;
 begin
   node := 1;
   for bit := width - 1 downto 0 do
   begin
+    if sp >= 0 then
+    begin
+      { version 10: and the scalefactor the band's step the last time
+        suggests, and the change of global gain }
+      hx[0] := Hash4(10, kind * 64 + place, width, node);
+      hx[1] := Hash4(11, width * 1024 + node, ps + 1, kind);
+      hx[2] := Hash4(12, kind * 64 + place, node, pq + 1);
+      hx[3] := Hash4(13, width * 1024 + node, po + 1, ps + 1);
+      hx[4] := Hash4(15, width * 1024 + node, sp, kind);
+      hx[5] := Hash4(16, kind * 64 + place, node, sp * 64 + ps);
+      hx[6] := Hash4(17, width * 1024 + node, dgg, ps + 1);
+      node := node * 2 + Decide(m, m.smix, (v shr bit) and 1, hx, Min7(width));
+      Continue;
+    end;
     hs[0] := Hash4(10, kind * 64 + place, width, node);
     hs[1] := Hash4(11, width * 1024 + node, ps + 1, kind);
     hs[2] := Hash4(12, kind * 64 + place, node, pq + 1);
@@ -1060,9 +1080,10 @@ procedure CodeScalefactors(var m: TModel; var d: TBytes; var run: TRun; const si
   g, c: Integer; b: Int64; p2: Integer; const hd: TMpegHeader);
 var
   L: TScfLayout; bits: TBytes; r: TBitReader; w: TBitWriter; j, val, pq, po: Integer;
-  full: array[0..63] of Integer;
+  full: array[0..63] of Integer; sp, dgg, mult: Integer;
 begin
   ScfLayout(si, g, c, hd, L);
+  if si.gr[g, c].sfScale = 0 then mult := 2 else mult := 4;
   for j := 0 to 63 do full[j] := m.scf[c, j];
   if not m.decoding then
   begin
@@ -1078,15 +1099,26 @@ begin
     begin
       if not m.decoding then val := Integer(r.Get(L.width[j]));
       if (c = 1) and (si.nCh = 2) then po := m.scf[0, L.place[j]] else po := -1;
-      val := CodeScf(m, val, L.width[j], L.kind, L.place[j], m.lastScf[c, L.kind, L.place[j]], pq, po);
+      if m.ver >= 10 then
+      begin
+        sp := (si.gr[g, c].globalGain - m.lastStepB[c, L.kind, L.place[j]]) div mult;
+        if sp < 0 then sp := 0 else if sp > (1 shl L.width[j]) - 1 then sp := (1 shl L.width[j]) - 1;
+        dgg := si.gr[g, c].globalGain - m.lastGainS[c];
+        if dgg < -8 then dgg := -8 else if dgg > 8 then dgg := 8;
+        val := CodeScf(m, val, L.width[j], L.kind, L.place[j], m.lastScf[c, L.kind, L.place[j]], pq, po, sp, dgg + 8);
+      end
+      else
+        val := CodeScf(m, val, L.width[j], L.kind, L.place[j], m.lastScf[c, L.kind, L.place[j]], pq, po);
       w.Put(Cardinal(val), L.width[j]);
     end;
     full[L.place[j]] := val;
     m.lastScf[c, L.kind, L.place[j]] := val;
+    m.lastStepB[c, L.kind, L.place[j]] := si.gr[g, c].globalGain - mult * val;
     pq := val;
   end;
   if m.decoding then PutSlotBits(d, run, b, w.d, p2);
   for j := 0 to 63 do m.scf[c, j] := full[j];
+  m.lastGainS[c] := si.gr[g, c].globalGain;
 end;
 
 { granule g, channel c's main data, from bit b of the slot stream }
