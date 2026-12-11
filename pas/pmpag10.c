@@ -175,6 +175,8 @@ typedef struct {
     counter_t c8[G_PQ][G_PQ][G_ND];
     counter_t c9[G_PQ][G_PQ][G_ND];
     counter_t c10[8][8][3][G_ND];
+    counter_t c11[11][G_PQ][G_ND];       /* how far the end of the region is, the prediction */
+    counter_t c12[16][18][G_ND];         /* the step above the granule's smallest, the line's 32 */
     counter_t s0[G_CLS][3][3][3][4];
     counter_t s1[576][3][3];
     counter_t s2[G_PQ][3][3][4];
@@ -199,6 +201,7 @@ typedef struct {
     int32_t sw2[72][3][8];
     int32_t ew[2][10][4];
     int32_t apm[G_CLS][8][G_ND][33];
+    int32_t apm2[G_PQ][4][G_ND][33];     /* by the prediction and the line's 144 */
     /* by channel: the granule before's */
     int32_t ppv[2][576];
     int32_t st0[576];
@@ -235,6 +238,9 @@ void pmpac_g10_init(g10_t *m)
     for (i = 0; i < sizeof(m->ew) / 4; i++) w[i] = 22000;
     w = &m->apm[0][0][0][0];
     for (i = 0; i < sizeof(m->apm) / 4; i += 33)
+        for (j = 0; j < 33; j++) w[i + j] = squash((j - 16) * 128) * 16;
+    w = &m->apm2[0][0][0][0];
+    for (i = 0; i < sizeof(m->apm2) / 4; i += 33)
         for (j = 0; j < 33; j++) w[i + j] = squash((j - 16) * 128) * 16;
     for (j = 0; j < 2; j++) {
         for (i = 0; i < 576; i++) m->ppv[j][i] = m->ppst[j][i] = 0;
@@ -347,10 +353,10 @@ static void train16(const int16_t *x, int16_t *w, int32_t err)
 #endif
 }
 
-static int g_mixv(gran_t *g, int bit, counter_t **c, int n, int16_t *w, int16_t *w2, int16_t *w3, int32_t *apm)
+static int g_mixv(gran_t *g, int bit, counter_t **c, int n, int16_t *w, int16_t *w2, int16_t *w3, int32_t *apm, int32_t *apm2)
 {
     int16_t x[16];
-    int32_t pr, pr1, pr2, pr3, d1, d2, d3, st, wt, idx, pa, p, r, i;
+    int32_t pr, pr1, pr2, pr3, d1, d2, d3, st, wt, idx, idx2, pa, pb, p, r, i;
     for (i = 0; i < n; i++) x[i] = T.stretch[c[i]->p >> 4];
     x[n] = 256;
     for (i = n + 1; i < 16; i++) x[i] = 0;
@@ -361,11 +367,15 @@ static int g_mixv(gran_t *g, int bit, counter_t **c, int n, int16_t *w, int16_t 
     wt = st & 127;
     idx = st >> 7;
     pa = (apm[idx] * (128 - wt) + apm[idx + 1] * wt) >> 11;
+    pb = (apm2[idx] * (128 - wt) + apm2[idx + 1] * wt) >> 11;
     if (wt >= 64) idx++;
+    idx2 = idx;
     if (pa < 1) pa = 1; else if (pa > 4095) pa = 4095;
-    p = (pr + 3 * pa) * 4;
+    if (pb < 1) pb = 1; else if (pb > 4095) pb = 4095;
+    p = (2 * pr + 3 * pa + 3 * pb) * 2;
     if (p < 1) p = 1; else if (p > 65535) p = 65535;
     r = g_bit(g, bit, p);
+    apm2[idx2] += ((r ? 65535 : 0) - apm2[idx2]) >> 7;
     train16(x, w, ((r << 12) - pr1) * G_RATE);
     train16(x, w2, ((r << 12) - pr2) * G_RATE);
     train16(x, w3, ((r << 12) - pr3) * G_RATE);
@@ -404,16 +414,16 @@ static int32_t g_tree2(gran_t *g, counter_t *t0, counter_t *t1, counter_t *t2, i
 
 /* a line's contexts */
 typedef struct {
-    int32_t cls, pq, nq, oq, n1c, kpos, n1t, g1, ah, ratio, zr, dq, n2c, n1, k, po, p2, wb, wp;
+    int32_t cls, pq, nq, oq, n1c, kpos, n1t, g1, ah, ratio, zr, dq, n2c, n1, k, po, p2, wb, wp, de, rs;
 } lctx_t;
 
 /* a line's counters, weights and APM, at decision 0: decision id is id
    places further on (the tables have the decision last, so that a line's
    decisions share cache lines) */
 typedef struct {
-    counter_t *c[11];
+    counter_t *c[13];
     int16_t *w1, *w2, *w3;
-    int32_t *apm;
+    int32_t *apm, *apm2;
 } lbase_t;
 
 static void g_base(g10_t *m, const lctx_t *x, lbase_t *b)
@@ -429,18 +439,21 @@ static void g_base(g10_t *m, const lctx_t *x, lbase_t *b)
     b->c[8] = m->c.c8[x->po][x->pq];
     b->c[9] = m->c.c9[x->p2][x->pq];
     b->c[10] = m->c.c10[x->wb][x->wp][x->n1t];
+    b->c[11] = m->c.c11[x->de][x->pq];
+    b->c[12] = m->c.c12[x->rs][x->k >> 5];
     b->w1 = m->w[x->pq][0];
     b->w2 = m->w2[x->cls][x->wb][0];
     b->w3 = m->w3[x->k >> 4][x->wp > 3 ? 3 : x->wp][0];
     b->apm = m->apm[x->cls][x->nq][0];
+    b->apm2 = m->apm2[x->pq][x->k / 144][0];
 }
 
 static int g_dec(gran_t *g, const lbase_t *b, int id, int bit)
 {
-    counter_t *c[11];
+    counter_t *c[13];
     int i;
-    for (i = 0; i < 11; i++) c[i] = b->c[i] + id;
-    return g_mixv(g, bit, c, 11, b->w1 + 16 * id, b->w2 + 16 * id, b->w3 + 16 * id, b->apm + 33 * id);
+    for (i = 0; i < 13; i++) c[i] = b->c[i] + id;
+    return g_mixv(g, bit, c, 13, b->w1 + 16 * id, b->w2 + 16 * id, b->w3 + 16 * id, b->apm + 33 * id, b->apm2 + 33 * id);
 }
 
 /* the table that codes lines lo..hi-1 in the fewest bits (the lowest of
@@ -512,6 +525,7 @@ int32_t pmpac_granule10(gran_t *g)
     uint32_t sumx = 0, sump = 0;
     int32_t wsb = 0, wsp = 0;
     lctx_t x;
+    int32_t smin;
 
     if (!g->decoding) {
         for (nz = 576; nz > 0 && v[nz - 1] == 0; nz--) ;
@@ -533,6 +547,8 @@ int32_t pmpac_granule10(gran_t *g)
     if (nz > 576) return 0;
 
     /* 2. the values */
+    smin = g->steps[0];
+    for (k = 1; k < 576; k++) if (g->steps[k] < smin) smin = g->steps[k];
     x.cls = cls;
     for (k = 0; k < 4; k++) wsp += cap15(iabs(pv[k]));
     for (k = 0; k < 576; k++) {
@@ -564,6 +580,9 @@ int32_t pmpac_granule10(gran_t *g)
         x.n2c = min3(n2);
         x.n1t = n1 > 2 ? 2 : n1;
         x.kpos = k >> 2;
+        x.de = bitlen(k < nz1 ? nz1 - k : nz - k);
+        x.rs = (g->steps[k] - smin) >> 1;
+        if (x.rs > 15) x.rs = 15;
         x.n1 = n1; x.k = k;
         /* the sums of the 6 lines before and of the granule before's 9 around */
         if (k > 0) wsb += cap15(iabs(v[k - 1]));
