@@ -154,6 +154,7 @@ typedef struct {
     int32_t w2[G_ND][G_CLS][8][12];
     int32_t w3[G_ND][36][4][12];
     int32_t sw[G_CLS][4][8];
+    int32_t sw2[72][3][8];
     int32_t ew[2][10][4];
     int32_t apm[G_ND][G_CLS][8][33];
     /* by channel: the granule before's */
@@ -179,6 +180,8 @@ void pmpac_g10_init(g10_t *m)
     for (i = 0; i < sizeof(m->w3) / 4; i++) w[i] = G_INIT_W;
     w = &m->sw[0][0][0];
     for (i = 0; i < sizeof(m->sw) / 4; i++) w[i] = 16000;
+    w = &m->sw2[0][0][0];
+    for (i = 0; i < sizeof(m->sw2) / 4; i++) w[i] = 16000;
     w = &m->ew[0][0][0];
     for (i = 0; i < sizeof(m->ew) / 4; i++) w[i] = 22000;
     w = &m->apm[0][0][0][0];
@@ -494,7 +497,7 @@ int32_t pmpac_granule10(gran_t *g)
             c[3] = &m->c.s3[cls][(k > 0 ? sgn3(pv[k - 1]) : 0) * 3 + (k < 575 ? sgn3(pv[k + 1]) : 0)][sp];
             c[4] = &m->c.s4[ch][k][sp][spp];
             c[5] = &m->c.s5[x.pq][sp][spp][so];
-            neg = g_mix(g, !g->decoding && v[k] < 0, c, 6, m->sw[cls][ma], NULL);
+            neg = g_mix3(g, !g->decoding && v[k] < 0, c, 6, m->sw[cls][ma], m->sw2[k >> 3][sp], NULL, NULL);
             v[k] = neg ? -mag : mag;
         }
         sumx += (uint32_t)min32(mag, 4095) * 16;
