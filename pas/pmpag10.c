@@ -212,6 +212,11 @@ void pmpac_g10_init(g10_t *m)
     counter_t *c = (counter_t *)&m->c;
     size_t i, n = sizeof(m->c) / sizeof(counter_t);
     int32_t *w, j;
+    /* everything to zero first (pmpacodec's memory is not) */
+    {
+        uint8_t *z = (uint8_t *)m;
+        for (i = 0; i < sizeof(g10_t); i++) z[i] = 0;
+    }
     for (i = 0; i < n; i++) { c[i].p = 32768; c[i].n = 0; c[i].pad = 0; }
     {
         int16_t *h = &m->w[0][0][0];
