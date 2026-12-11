@@ -160,7 +160,7 @@ enum { D_Z, D_ZC, D_U1, D_M2 = D_U1 + 13, D_M3A, D_M3B0, D_M3B1, D_M4A, D_M4B0, 
 #define G_LIM 127
 #define G_SLIM 255
 #define G_RATE 6
-#define G_INIT_W 11000
+#define G_INIT_W16 2800       /* 16384 is 1 */
 
 typedef struct {
     counter_t c0[G_ND][G_CLS][G_PQ][8];
@@ -191,9 +191,9 @@ typedef struct {
 
 typedef struct {
     g10c_t c;
-    int32_t w[G_ND][G_PQ][12];
-    int32_t w2[G_ND][G_CLS][8][12];
-    int32_t w3[G_ND][36][4][12];
+    int16_t w[G_ND][G_PQ][16];
+    int16_t w2[G_ND][G_CLS][8][16];
+    int16_t w3[G_ND][36][4][16];
     int32_t sw[G_CLS][4][8];
     int32_t sw2[72][3][8];
     int32_t ew[2][10][4];
@@ -213,12 +213,14 @@ void pmpac_g10_init(g10_t *m)
     size_t i, n = sizeof(m->c) / sizeof(counter_t);
     int32_t *w, j;
     for (i = 0; i < n; i++) { c[i].p = 32768; c[i].n = 0; c[i].pad = 0; }
-    w = &m->w[0][0][0];
-    for (i = 0; i < sizeof(m->w) / 4; i++) w[i] = G_INIT_W;
-    w = &m->w2[0][0][0][0];
-    for (i = 0; i < sizeof(m->w2) / 4; i++) w[i] = G_INIT_W;
-    w = &m->w3[0][0][0][0];
-    for (i = 0; i < sizeof(m->w3) / 4; i++) w[i] = G_INIT_W;
+    {
+        int16_t *h = &m->w[0][0][0];
+        for (i = 0; i < sizeof(m->w) / 2; i++) h[i] = G_INIT_W16;
+        h = &m->w2[0][0][0][0];
+        for (i = 0; i < sizeof(m->w2) / 2; i++) h[i] = G_INIT_W16;
+        h = &m->w3[0][0][0][0];
+        for (i = 0; i < sizeof(m->w3) / 2; i++) h[i] = G_INIT_W16;
+    }
     w = &m->sw[0][0][0];
     for (i = 0; i < sizeof(m->sw) / 4; i++) w[i] = 16000;
     w = &m->sw2[0][0][0];
@@ -307,6 +309,56 @@ static int g_mix3(gran_t *g, int bit, counter_t **c, int n, int32_t *w, int32_t 
     return r;
 }
 
+/* a value's decisions: 16 lanes of 16-bit inputs and weights (16384 is 1),
+   three weight sets averaged, then the APM */
+static int32_t dot16(const int16_t *x, const int16_t *w)
+{
+    int32_t r = 0;
+    int i;
+    for (i = 0; i < 16; i++) r += x[i] * w[i];
+    return r >> 14;
+}
+
+/* err fits 16 bits (4095 times G_RATE); each weight moves by x times err
+   over 65536, rounded, saturated */
+static void train16(const int16_t *x, int16_t *w, int32_t err)
+{
+    int16_t e = (int16_t)((err + 1) >> 1), d[16];
+    int i;
+    for (i = 0; i < 16; i++) d[i] = (int16_t)((x[i] * e + 16384) >> 15);
+    for (i = 0; i < 16; i++) {
+        int32_t v = w[i] + d[i];
+        w[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+}
+
+static int g_mixv(gran_t *g, int bit, counter_t **c, int n, int16_t *w, int16_t *w2, int16_t *w3, int32_t *apm)
+{
+    int16_t x[16];
+    int32_t pr, pr1, pr2, pr3, d1, d2, d3, st, wt, idx, pa, p, r, i;
+    for (i = 0; i < n; i++) x[i] = T.stretch[c[i]->p >> 4];
+    x[n] = 256;
+    for (i = n + 1; i < 16; i++) x[i] = 0;
+    d1 = dot16(x, w); d2 = dot16(x, w2); d3 = dot16(x, w3);
+    pr1 = squash(d1); pr2 = squash(d2); pr3 = squash(d3);
+    pr = squash(((d1 + d2 + d3) * 21845) >> 16);
+    st = T.stretch[pr] + 2048;
+    wt = st & 127;
+    idx = st >> 7;
+    pa = (apm[idx] * (128 - wt) + apm[idx + 1] * wt) >> 11;
+    if (wt >= 64) idx++;
+    if (pa < 1) pa = 1; else if (pa > 4095) pa = 4095;
+    p = (pr + 3 * pa) * 4;
+    if (p < 1) p = 1; else if (p > 65535) p = 65535;
+    r = g_bit(g, bit, p);
+    train16(x, w, ((r << 12) - pr1) * G_RATE);
+    train16(x, w2, ((r << 12) - pr2) * G_RATE);
+    train16(x, w3, ((r << 12) - pr3) * G_RATE);
+    apm[idx] += ((r ? 65535 : 0) - apm[idx]) >> 7;
+    for (i = 0; i < n; i++) counter_update(c[i], r, G_LIM);
+    return r;
+}
+
 static int g_mix(gran_t *g, int bit, counter_t **c, int n, int32_t *w, int32_t *apm)
 {
     return g_mix3(g, bit, c, n, w, NULL, NULL, apm);
@@ -355,7 +407,7 @@ static int g_dec(gran_t *g, const lctx_t *x, int id, int bit)
     c[8] = &m->c.c8[id][x->po][x->pq];
     c[9] = &m->c.c9[id][x->p2][x->pq];
     c[10] = &m->c.c10[id][x->wb][x->wp][x->n1t];
-    return g_mix3(g, bit, c, 11, m->w[id][x->pq], m->w2[id][x->cls][x->wb], m->w3[id][x->k >> 4][x->wp > 3 ? 3 : x->wp], m->apm[id][x->cls][x->nq]);
+    return g_mixv(g, bit, c, 11, m->w[id][x->pq], m->w2[id][x->cls][x->wb], m->w3[id][x->k >> 4][x->wp > 3 ? 3 : x->wp], m->apm[id][x->cls][x->nq]);
 }
 
 /* the cost in bits of lines lo..hi-1 (pairs) with table t, signs left out;
