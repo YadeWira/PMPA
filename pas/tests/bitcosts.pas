@@ -4,7 +4,7 @@
     bitcosts FILE... }
 program bitcosts;
 {$I ../pmpa.inc}
-uses SysUtils, Classes, pmpacodec;
+uses SysUtils, Classes, pmpacodec, pmpac;
 
 var
   i, k: Integer; f: TFileStream; d, s: TBytes; total, inBytes: Double;

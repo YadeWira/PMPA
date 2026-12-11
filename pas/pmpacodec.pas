@@ -187,7 +187,8 @@ const
   { version 4 }
   V_TABLE_BITS = 20;
   V_INPUTS = 11;  { 10 counters and a bias }
-  S_INPUTS = 8;   { the scalefactors: 4 counters and a bias (7 since version 10) }
+  F_INPUTS = 6;   { the filler: 5 counters and a bias }
+  S_INPUTS = 10;  { the scalefactors: 4 counters and a bias (9 since version 10) }
   EST_BUCKETS = 14;
   L_INPUTS = 7;   { Layer I and II: 6 counters and a bias }
   { MPEG-1's preemphasis, added to a long band's scalefactor when preflag }
@@ -232,8 +233,12 @@ type
     lastGain: array[0..1] of Integer;
     curVals: array[0..1] of TGranuleValues;   { this granule's, for the other channel }
     smix: TMixer;
+    fmix: TMixer;                                   { the filler (version 10) }
+    lastFill: array[0..4095] of Byte;               { the last filler's first bits }
+    lastFillN: Integer;
     vapm: TAPM;
     lastScf: array[0..1, 0..2, 0..63] of Integer;   { by channel, block kind, place }
+    lastScf2: array[0..1, 0..2, 0..63] of Integer;  { the same, a granule further back (version 10) }
     scf: array[0..1, 0..63] of Integer;             { the last granule's of each channel, whole }
     prevStep: array[0..1, 0..575] of Integer;
     { version 10: the C model of Layer III granules (pmpag10.c), and each
@@ -304,8 +309,12 @@ begin
   vt.Init(V_TABLE_BITS);
   vmix.Init(V_INPUTS, 16 * EST_BUCKETS, V_MIX_RATE);
   smix.Init(S_INPUTS, 8, V_MIX_RATE);
+  fmix.Init(F_INPUTS, 8, V_MIX_RATE);
+  FillChar(lastFill, SizeOf(lastFill), 0);
+  lastFillN := 0;
   vapm.Init(16 * 8 * EST_BUCKETS, 7);
   FillChar(lastScf, SizeOf(lastScf), 0);
+  FillChar(lastScf2, SizeOf(lastScf2), 0);
   FillChar(lastGi, SizeOf(lastGi), 0);
   FillChar(lastStepB, SizeOf(lastStepB), 0);
   FillChar(lastGainS, SizeOf(lastGainS), 0);
@@ -337,8 +346,8 @@ begin
   else begin
     m.enc.Encode(b, p16); Result := b;
     {$ifdef PMPA_COSTS}
-    if b = 1 then Costs[CostPart] := Costs[CostPart] - Ln(p16 / 65536) / Ln(2)
-    else Costs[CostPart] := Costs[CostPart] - Ln((65536 - p16) / 65536) / Ln(2);
+    if b = 1 then Costs[CostPart] := Costs[CostPart] - Ln(Max(p16, 1) / 65536) / Ln(2)
+    else Costs[CostPart] := Costs[CostPart] - Ln(Max(65536 - p16, 1) / 65536) / Ln(2);
     {$endif}
   end;
 end;
@@ -716,6 +725,40 @@ begin
   for j := 0 to High(hs) do CounterUpdate(cp[j]^, Result, V_LIMIT);
 end;
 
+function IMin(a, b: Integer): Integer; inline;
+begin
+  if a < b then Result := a else Result := b;
+end;
+
+{ version 10: the bits between one frame's main data and the next's (an
+  encoder's padding: LAME writes its name and then one byte again and
+  again, from any bit), by where in the filler the bit is, the bits before
+  it in the filler, and the last filler's bit at the same place }
+procedure CodeFiller(var m: TModel; var d: TBytes; var run: TRun; a, b: Int64);
+var bit, at: Int64; sh, v, pos, pb: Integer; h: Cardinal; hs: array[0..4] of Cardinal;
+begin
+  bit := a; pos := 0; h := 0;
+  while bit < b do
+  begin
+    at := SlotByte(run, bit shr 3);
+    sh := 7 - Integer(bit and 7);
+    v := (d[at] shr sh) and 1;
+    if pos < m.lastFillN then pb := 1 + m.lastFill[pos] else pb := 0;
+    hs[0] := Hash4(20, IMin(pos, 1023), h and $FF, 0);
+    hs[1] := Hash4(21, h and $FFFF, IMin(pos, 15), 0);
+    hs[2] := Hash4(22, IMin(pos, 4095), pb, h and 3);
+    hs[3] := Hash4(23, h and $FFFFFF, 0, 0);
+    hs[4] := Hash4(24, pos and 7, h and $FF, pb);
+    v := Decide(m, m.fmix, v, hs, Ord(pos >= 64) + 2 * Ord(pos >= 512) + 4 * Ord(pb > 0));
+    if m.decoding and (v = 1) then d[at] := d[at] or (1 shl sh);
+    if pos < Length(m.lastFill) then m.lastFill[pos] := v;
+    h := (h shl 1) or Cardinal(v);
+    Inc(pos); Inc(bit);
+  end;
+  m.lastFillN := IMin(pos, Length(m.lastFill));
+  m.lastSlotBit := b - 1;
+end;
+
 function Cap15(n: Integer): Integer; inline;
 begin
   if n > 15 then Result := 15 else Result := n;
@@ -1044,8 +1087,9 @@ end;
   its place, the same place in the last granule of this kind and channel
   (ps), the scalefactor sent before it (pq) and the other channel's at the
   same place (po) }
-function CodeScf(var m: TModel; v, width, kind, place, ps, pq, po: Integer; sp: Integer = -1; dgg: Integer = 0): Integer;
-var bit, node: Integer; hs: array[0..3] of Cardinal; hx: array[0..6] of Cardinal;
+function CodeScf(var m: TModel; v, width, kind, place, ps, pq, po: Integer; sp: Integer = -1; dgg: Integer = 0;
+  tr: Integer = -1; s2: Integer = -1): Integer;
+var bit, node: Integer; hs: array[0..3] of Cardinal; hx: array[0..8] of Cardinal;
 begin
   node := 1;
   for bit := width - 1 downto 0 do
@@ -1053,7 +1097,9 @@ begin
     if sp >= 0 then
     begin
       { version 10: and the scalefactor the band's step the last time
-        suggests, and the change of global gain }
+        suggests, the change of global gain, the scalefactor sent before
+        this one moved as the granule before's moved between the two
+        bands (tr), and the band's a granule further back (s2) }
       hx[0] := Hash4(10, kind * 64 + place, width, node);
       hx[1] := Hash4(11, width * 1024 + node, ps + 1, kind);
       hx[2] := Hash4(12, kind * 64 + place, node, pq + 1);
@@ -1061,6 +1107,8 @@ begin
       hx[4] := Hash4(15, width * 1024 + node, sp, kind);
       hx[5] := Hash4(16, kind * 64 + place, node, sp * 64 + ps);
       hx[6] := Hash4(17, width * 1024 + node, dgg, ps + 1);
+      hx[7] := Hash4(18, width * 1024 + node, tr + 1, ps + 1);
+      hx[8] := Hash4(19, kind * 64 + place, node, (s2 + 1) * 64 + ps + 1);
       node := node * 2 + Decide(m, m.smix, (v shr bit) and 1, hx, Min7(width));
       Continue;
     end;
@@ -1080,11 +1128,13 @@ procedure CodeScalefactors(var m: TModel; var d: TBytes; var run: TRun; const si
   g, c: Integer; b: Int64; p2: Integer; const hd: TMpegHeader);
 var
   L: TScfLayout; bits: TBytes; r: TBitReader; w: TBitWriter; j, val, pq, po: Integer;
-  full: array[0..63] of Integer; sp, dgg, mult: Integer;
+  full: array[0..63] of Integer; sp, dgg, mult, tr: Integer;
+  old: array[0..2, 0..63] of Integer;
 begin
   ScfLayout(si, g, c, hd, L);
   if si.gr[g, c].sfScale = 0 then mult := 2 else mult := 4;
   for j := 0 to 63 do full[j] := m.scf[c, j];
+  old := m.lastScf[c];
   if not m.decoding then
   begin
     bits := GetSlotBits(d, run, b, p2);
@@ -1105,13 +1155,21 @@ begin
         if sp < 0 then sp := 0 else if sp > (1 shl L.width[j]) - 1 then sp := (1 shl L.width[j]) - 1;
         dgg := si.gr[g, c].globalGain - m.lastGainS[c];
         if dgg < -8 then dgg := -8 else if dgg > 8 then dgg := 8;
-        val := CodeScf(m, val, L.width[j], L.kind, L.place[j], m.lastScf[c, L.kind, L.place[j]], pq, po, sp, dgg + 8);
+        tr := -1;
+        if (j > 0) and (pq >= 0) then
+        begin
+          tr := pq + old[L.kind, L.place[j]] - old[L.kind, L.place[j - 1]];
+          if tr < 0 then tr := 0 else if tr > (1 shl L.width[j]) - 1 then tr := (1 shl L.width[j]) - 1;
+        end;
+        val := CodeScf(m, val, L.width[j], L.kind, L.place[j], m.lastScf[c, L.kind, L.place[j]], pq, po, sp, dgg + 8,
+          tr, m.lastScf2[c, L.kind, L.place[j]]);
       end
       else
         val := CodeScf(m, val, L.width[j], L.kind, L.place[j], m.lastScf[c, L.kind, L.place[j]], pq, po);
       w.Put(Cardinal(val), L.width[j]);
     end;
     full[L.place[j]] := val;
+    if m.ver >= 10 then m.lastScf2[c, L.kind, L.place[j]] := old[L.kind, L.place[j]];
     m.lastScf[c, L.kind, L.place[j]] := val;
     m.lastStepB[c, L.kind, L.place[j]] := si.gr[g, c].globalGain - mult * val;
     pq := val;
@@ -1776,7 +1834,8 @@ begin
     begin
       if start < run.prevEnd then Exit;
       Part(3);
-      CodeSlotBits(m, d, run, run.prevEnd, start, 1);
+      if m.ver >= 10 then CodeFiller(m, d, run, run.prevEnd, start)
+      else CodeSlotBits(m, d, run, run.prevEnd, start, 1);
       b := start;
       for g := 0 to si.nGr - 1 do
         for c := 0 to si.nCh - 1 do
@@ -1810,7 +1869,8 @@ begin
   if (start >= run.prevEnd) and (stop <= run.slotBytes * 8) then
   begin
     Part(3);
-    CodeSlotBits(m, d, run, run.prevEnd, start, 1);
+    if m.ver >= 10 then CodeFiller(m, d, run, run.prevEnd, start)
+    else CodeSlotBits(m, d, run, run.prevEnd, start, 1);
     Part(5);
     b := start;
     for g := 0 to si.nGr - 1 do
@@ -2094,7 +2154,11 @@ begin
       end;
       if not ok then w^.failed := True;
     except
-      w^.failed := True;
+      on e: Exception do
+      begin
+        {$ifdef PMPA_COSTS} WriteLn(StdErr, 'band: ', e.ClassName, ': ', e.Message); {$endif}
+        w^.failed := True;
+      end;
     end;
   finally
     Dispose(m);
