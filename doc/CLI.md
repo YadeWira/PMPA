@@ -316,6 +316,11 @@ that the family's commands behave the same.
   does an output that is another input of the run. For `a` it is always the
   later input; for `x`, whose names come from inside the `.pmpa`, whichever
   finishes second.
+- **An output that is its own input is refused, even with `-f`** (since
+  0.5.2; PJA found it): `pmpa a -f x.mp3 -o x.mp3` replaced the MP3 with its
+  `.pmpa`, exit 0. Now `x.mp3: is the input itself`, exit 1, and on Unix so
+  is a name that leads to the input through a link (the same device and
+  inode).
 - **On Unix a backslash is part of the name**, not a separator:
   `a\x.mp3` gives `a\x.pmpa`.
 - **Values with `=` or a space, never glued**: `-th 4` or `--threads=4`. A

@@ -94,6 +94,16 @@ rm -f "$W/g.mp2"
 echo plain > "$W/plain"
 check "a write the system refuses: its own words, not just a number" bash -c "
   ! '$PMPA' a '$W/in/l2_64k_32k_mono_crc.mp2' -o '$W/plain/x.pmpa' 2> '$W/err.txt' && grep -q 'could not write it: [A-Za-z]' '$W/err.txt'"
+cp "$W/in/l2_64k_32k_mono_crc.mp2" "$W/s.mp2"
+check "a -f s.mp2 -o s.mp2: the output is the input, refused, s.mp2 untouched" bash -c "
+  ! '$PMPA' a -f '$W/s.mp2' -o '$W/s.mp2' 2> '$W/err_s.txt' && grep -q 's.mp2: is the input itself' '$W/err_s.txt' &&
+  cmp -s '$W/in/l2_64k_32k_mono_crc.mp2' '$W/s.mp2'"
+"$PMPA" a -q -f "$W/s.mp2" -o "$W/s.pmpa"; ln -sf s.pmpa "$W/sl.mp2"
+check "x -f s.pmpa -o sl.mp2, a link to the input: refused, s.pmpa untouched" bash -c "
+  cp '$W/s.pmpa' '$W/s.pmpa.ref' &&
+  ! '$PMPA' x -f '$W/s.pmpa' -o '$W/sl.mp2' 2> '$W/err_sl.txt' && grep -q 'is the input itself (a link to it)' '$W/err_sl.txt' &&
+  cmp -s '$W/s.pmpa' '$W/s.pmpa.ref'"
+rm -f "$W/sl.mp2"
 echo "--- what does not verify"
 python3 -I -c "
 import sys; d = bytearray(open(sys.argv[1], 'rb').read()); d[20] ^= 1; open(sys.argv[2], 'wb').write(d)" "$W/g.pmpa" "$W/h.pmpa"
@@ -387,4 +397,4 @@ check "an access violation, in a worker thread: rc 3" bash -c "
 check "a file that fails as a file is not a bug: rc 1" bash -c "'$PMPA' a '$W/text.mp2' 2> '$W/nb.txt'; [ \$? -eq 1 ] && ! grep -q 'bug' '$W/nb.txt'"
 
 echo "$cells cells, $failures failures"
-[ "$failures" -eq 0 ] && [ "$cells" -ge 115 ]
+[ "$failures" -eq 0 ] && [ "$cells" -ge 117 ]
