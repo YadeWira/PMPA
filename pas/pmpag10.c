@@ -56,18 +56,84 @@ void pmpac_huff(const uint8_t *len, const int32_t *off, const int32_t *size, con
 /* ---------- the prediction ---------- */
 
 static uint32_t P43[4096];      /* x^(4/3) * 16, rounded down */
-/* 2^(k/4) * 65536 */
-static const uint32_t Q4[4] = { 65536, 77936, 92682, 110218 };
 
-static uint64_t isqrt64(uint64_t x)
+/* log2 in 256ths: LT[i] = round(256 log2(1 + i/256)), ET[i] = round(256
+   (2^(i/256) - 1)) */
+static const uint8_t LT[256] = {
+    0, 1, 3, 4, 6, 7, 9, 10, 11, 13, 14, 16, 17, 18, 20, 21,
+    22, 24, 25, 26, 28, 29, 30, 32, 33, 34, 36, 37, 38, 40, 41, 42,
+    44, 45, 46, 47, 49, 50, 51, 52, 54, 55, 56, 57, 59, 60, 61, 62,
+    63, 65, 66, 67, 68, 69, 71, 72, 73, 74, 75, 77, 78, 79, 80, 81,
+    82, 84, 85, 86, 87, 88, 89, 90, 92, 93, 94, 95, 96, 97, 98, 99,
+    100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 116, 117,
+    118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133,
+    134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149,
+    150, 151, 152, 153, 154, 155, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164,
+    165, 166, 167, 168, 169, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 178,
+    179, 180, 181, 182, 183, 184, 185, 185, 186, 187, 188, 189, 190, 191, 192, 192,
+    193, 194, 195, 196, 197, 198, 198, 199, 200, 201, 202, 203, 203, 204, 205, 206,
+    207, 208, 208, 209, 210, 211, 212, 212, 213, 214, 215, 216, 216, 217, 218, 219,
+    220, 220, 221, 222, 223, 224, 224, 225, 226, 227, 228, 228, 229, 230, 231, 231,
+    232, 233, 234, 234, 235, 236, 237, 238, 238, 239, 240, 241, 241, 242, 243, 244,
+    244, 245, 246, 247, 247, 248, 249, 249, 250, 251, 252, 252, 253, 254, 255, 255
+};
+static const uint8_t ET[256] = {
+    0, 1, 1, 2, 3, 3, 4, 5, 6, 6, 7, 8, 8, 9, 10, 11,
+    11, 12, 13, 14, 14, 15, 16, 16, 17, 18, 19, 19, 20, 21, 22, 22,
+    23, 24, 25, 25, 26, 27, 28, 29, 29, 30, 31, 32, 32, 33, 34, 35,
+    36, 36, 37, 38, 39, 40, 40, 41, 42, 43, 44, 44, 45, 46, 47, 48,
+    48, 49, 50, 51, 52, 53, 53, 54, 55, 56, 57, 58, 58, 59, 60, 61,
+    62, 63, 64, 65, 65, 66, 67, 68, 69, 70, 71, 72, 72, 73, 74, 75,
+    76, 77, 78, 79, 80, 81, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90,
+    91, 92, 93, 94, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105,
+    106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121,
+    122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 135, 136, 137, 138,
+    139, 140, 141, 142, 143, 144, 145, 146, 147, 149, 150, 151, 152, 153, 154, 155,
+    156, 157, 159, 160, 161, 162, 163, 164, 165, 166, 168, 169, 170, 171, 172, 173,
+    175, 176, 177, 178, 179, 180, 182, 183, 184, 185, 186, 188, 189, 190, 191, 192,
+    194, 195, 196, 197, 198, 200, 201, 202, 203, 205, 206, 207, 208, 210, 211, 212,
+    214, 215, 216, 217, 219, 220, 221, 222, 224, 225, 226, 228, 229, 230, 232, 233,
+    234, 236, 237, 238, 240, 241, 242, 244, 245, 246, 248, 249, 250, 252, 253, 255
+};
+static int32_t LGP43[4096];     /* lg256(P43[x]), 0 for x = 0 */
+
+/* 256 log2(x), x >= 1 */
+static int32_t lg256(uint64_t x)
 {
-    uint64_t r = 0, b = (uint64_t)1 << 62;
-    while (b > x) b >>= 2;
-    while (b) {
-        if (x >= r + b) { x -= r + b; r = (r >> 1) + b; } else r >>= 1;
-        b >>= 2;
-    }
-    return r;
+    int32_t b = 0;
+    uint64_t y = x;
+    while (y >= 256) { y >>= 1; b++; }
+    while (y < 128) { y <<= 1; b--; }
+    /* x = y 2^b, y in 128..255: log2 x = b + 7 + log2(y / 128) */
+    return 256 * (b + 7) + LT[(y - 128) * 2];
+}
+
+/* the prediction's log: 256 log2(16 times the value) of a magnitude whose
+   (4/3)-power times 16 has log l (256ths), d quarter steps smaller:
+   log2(2 (m 2^(d/4))^(3/4)) */
+static int32_t pred_lg(int32_t l, int32_t d)
+{
+    int32_t s;
+    if (d < -40) d = -40; else if (d > 40) d = 40;
+    s = 3 * (l + 64 * d) + 4 * 65536;
+    return 256 + (s >> 2) - 65536;
+}
+
+/* two steps an octave, from such a log (m 0: 0) */
+static int32_t pq_of(int32_t L, int32_t top)
+{
+    int32_t q = ((2 * L + 65536) >> 8) - 256;
+    return q < 1 ? 1 : q > top ? top : q;
+}
+
+/* 16 times the value, from its log */
+static uint32_t pr_of(int32_t L)
+{
+    uint32_t v;
+    if (L < 0) return 0;
+    if ((L >> 8) > 16) return 65535;
+    v = ((256u + ET[L & 255]) << (L >> 8)) >> 8;
+    return v > 65535 ? 65535 : v;
 }
 
 static void g10_tables(void)
@@ -81,40 +147,14 @@ static void g10_tables(void)
             if (mid * mid * mid <= t) lo = mid; else hi = mid - 1;
         }
         P43[x] = (uint32_t)lo;
+        LGP43[x] = x ? lg256(lo) : 0;
     }
-}
-
-/* m (a magnitude to the 4/3, times 16) at a step d quarters smaller, back to
-   a magnitude: times 16, at most 65535 */
-static uint32_t pred16(uint64_t m, int32_t d)
-{
-    uint64_t v;
-    int32_t r, q;
-    if (m == 0) return 0;
-    if (d < -40) d = -40; else if (d > 40) d = 40;
-    r = d & 3;
-    q = (d - r) / 4;
-    v = m * Q4[r];
-    v = q >= 0 ? v << q : v >> -q;
-    v >>= 16;
-    v = isqrt64(v * isqrt64(v)) * 2;
-    return v > 65535 ? 65535 : (uint32_t)v;
-}
-
-/* a log scale, two steps an octave */
-static int32_t qlog(uint32_t v)
-{
-    int32_t b, r;
-    if (v < 4) return (int32_t)v;
-    b = bitlen((int32_t)v);
-    r = 2 * b - 2 + (int32_t)((v >> (b - 2)) & 1);
-    return r;
 }
 
 /* ---------- the model ---------- */
 
 #define G_CLS 6         /* long or short blocks; channel 0 or mono, channel 1, side */
-#define G_PQ 24         /* the prediction, qlog of 16 times it */
+#define G_PQ 24         /* the prediction: 2 log2 of 16 times it */
 #define G_ND 25         /* the decisions of a value */
 enum { D_Z, D_ZC, D_U1, D_M2 = D_U1 + 13, D_M3A, D_M3B0, D_M3B1, D_M4A, D_M4B0, D_M4B1, D_M4C, D_M5A, D_MR };
 #define G_LIM 127
@@ -382,6 +422,7 @@ int32_t pmpac_granule10(gran_t *g)
     int32_t ch = g->ch, cls = g->cls, nz = 0, nz1 = 0, dn, k, est, qe, bv, q, b, r1, r2, j, nreg;
     int32_t starts[3], ends[3], best, t, ref;
     uint32_t sumx = 0, sump = 0;
+    int32_t wsb = 0, wsp = 0;
     lctx_t x;
 
     if (!g->decoding) {
@@ -405,6 +446,7 @@ int32_t pmpac_granule10(gran_t *g)
 
     /* 2. the values */
     x.cls = cls;
+    for (k = 0; k < 4; k++) wsp += cap15(iabs(pv[k]));
     for (k = 0; k < 576; k++) {
         int32_t n1, n2, a0, am, a1, a, L, l, mag, sp, so, sb, neg;
         uint32_t pr16;
@@ -418,9 +460,14 @@ int32_t pmpac_granule10(gran_t *g)
         if (a1 > 4095) a1 = 4095;
         t = g->prevStep[k] - g->steps[k];
         mm = ((uint64_t)P43[am] + 2 * (uint64_t)P43[a0] + P43[a1] + 2) >> 2;
-        pr16 = pred16(mm, t);
-        x.pq = qlog(pr16); if (x.pq > G_PQ - 1) x.pq = G_PQ - 1;
-        x.g1 = (qlog(pred16(P43[a0], t)) + 1) >> 1; if (x.g1 > 11) x.g1 = 11;
+        if (mm == 0) { pr16 = 0; x.pq = 0; }
+        else {
+            int32_t L0 = pred_lg(lg256(mm), t);
+            pr16 = pr_of(L0);
+            x.pq = pq_of(L0, G_PQ - 1);
+        }
+        x.g1 = a0 ? (pq_of(pred_lg(LGP43[a0], t), 63) + 1) >> 1 : 0;
+        if (x.g1 > 11) x.g1 = 11;
         x.dq = t == 0 ? 0 : t > 0 ? (t > 4 ? 2 : 1) : (t < -4 ? 4 : 3);
         x.nq = nb_bucket(2 * n1 + n2);
         x.oq = ov ? min32(iabs(ov[k]), 4) : 5;
@@ -429,24 +476,22 @@ int32_t pmpac_granule10(gran_t *g)
         x.n1t = n1 > 2 ? 2 : n1;
         x.kpos = k >> 2;
         x.n1 = n1; x.k = k;
-        {
-            int32_t sb2 = 0, sp2 = 0, j2;
-            for (j2 = 1; j2 <= 6 && j2 <= k; j2++) sb2 += cap15(iabs(v[k - j2]));
-            for (j2 = k - 4; j2 <= k + 4; j2++) if (j2 >= 0 && j2 < 576) sp2 += cap15(iabs(pv[j2]));
-            x.wb = nb_bucket(sb2); x.wp = nb_bucket(sp2);
-        }
+        /* the sums of the 6 lines before and of the granule before's 9 around */
+        if (k > 0) wsb += cap15(iabs(v[k - 1]));
+        if (k > 6) wsb -= cap15(iabs(v[k - 7]));
+        if (k + 4 < 576) wsp += cap15(iabs(pv[k + 4]));
+        if (k - 5 >= 0) wsp -= cap15(iabs(pv[k - 5]));
+        x.wb = nb_bucket(wsb); x.wp = nb_bucket(wsp);
         /* channel 0's value at this line, at this channel's step */
         if (ov) {
             int32_t ao = iabs(ov[k]);
             if (ao > 4095) ao = 4095;
-            x.po = qlog(pred16(P43[ao], m->st0[k] - g->steps[k]));
-            if (x.po > G_PQ - 2) x.po = G_PQ - 2;
+            x.po = ao ? pq_of(pred_lg(LGP43[ao], m->st0[k] - g->steps[k]), G_PQ - 2) : 0;
         } else x.po = G_PQ - 1;
         {
             int32_t a2 = iabs(m->ppv[ch][k]);
             if (a2 > 4095) a2 = 4095;
-            x.p2 = qlog(pred16(P43[a2], m->ppst[ch][k] - g->steps[k]));
-            if (x.p2 > G_PQ - 1) x.p2 = G_PQ - 1;
+            x.p2 = a2 ? pq_of(pred_lg(LGP43[a2], m->ppst[ch][k] - g->steps[k]), G_PQ - 1) : 0;
         }
 
         a = k < 575 ? iabs(pv[k + 1]) : 0;
