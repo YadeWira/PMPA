@@ -315,7 +315,7 @@ static int g_dec(gran_t *g, const lctx_t *x, int id, int bit)
     c[8] = &m->c.c8[id][x->po][x->pq];
     c[9] = &m->c.c9[id][x->p2][x->pq];
     c[10] = &m->c.c10[id][x->wb][x->wp][x->n1t];
-    return g_mix3(g, bit, c, 11, m->w[id][x->pq], m->w2[id][x->cls][x->wb], m->w3[id][x->k >> 4][x->n1c], m->apm[id][x->cls][x->nq]);
+    return g_mix3(g, bit, c, 11, m->w[id][x->pq], m->w2[id][x->cls][x->wb], m->w3[id][x->k >> 4][x->wp > 3 ? 3 : x->wp], m->apm[id][x->cls][x->nq]);
 }
 
 /* the cost in bits of lines lo..hi-1 (pairs) with table t, signs left out;
