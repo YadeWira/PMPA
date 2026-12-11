@@ -100,10 +100,8 @@ static int32_t LGP43[4096];     /* lg256(P43[x]), 0 for x = 0 */
 /* 256 log2(x), x >= 1 */
 static int32_t lg256(uint64_t x)
 {
-    int32_t b = 0;
-    uint64_t y = x;
-    while (y >= 256) { y >>= 1; b++; }
-    while (y < 128) { y <<= 1; b--; }
+    int32_t b = 63 - __builtin_clzll(x) - 7;      /* the top bit at 7 */
+    uint64_t y = b >= 0 ? x >> b : x << -b;
     /* x = y 2^b, y in 128..255: log2 x = b + 7 + log2(y / 128) */
     return 256 * (b + 7) + LT[(y - 128) * 2];
 }
@@ -166,17 +164,17 @@ enum { D_Z, D_ZC, D_U1, D_M2 = D_U1 + 13, D_M3A, D_M3B0, D_M3B1, D_M4A, D_M4B0, 
 #endif
 
 typedef struct {
-    counter_t c0[G_ND][G_CLS][G_PQ][8];
-    counter_t c1[G_ND][G_PQ][6][4];
-    counter_t c2[G_ND][G_CLS][144][3];
-    counter_t c3[G_ND][12][4][8];
-    counter_t c4[G_ND][5][G_PQ][4];
-    counter_t c5[G_ND][5][4][4][G_CLS];
-    counter_t c6[G_ND][G_PQ][16][3];
-    counter_t c7[G_ND][G_CLS][576];
-    counter_t c8[G_ND][G_PQ][G_PQ];
-    counter_t c9[G_ND][G_PQ][G_PQ];
-    counter_t c10[G_ND][8][8][3];
+    counter_t c0[G_CLS][G_PQ][8][G_ND];
+    counter_t c1[G_PQ][6][4][G_ND];
+    counter_t c2[G_CLS][144][3][G_ND];
+    counter_t c3[12][4][8][G_ND];
+    counter_t c4[5][G_PQ][4][G_ND];
+    counter_t c5[5][4][4][G_CLS][G_ND];
+    counter_t c6[G_PQ][16][3][G_ND];
+    counter_t c7[G_CLS][576][G_ND];
+    counter_t c8[G_PQ][G_PQ][G_ND];
+    counter_t c9[G_PQ][G_PQ][G_ND];
+    counter_t c10[8][8][3][G_ND];
     counter_t s0[G_CLS][3][3][3][4];
     counter_t s1[576][3][3];
     counter_t s2[G_PQ][3][3][4];
@@ -194,13 +192,13 @@ typedef struct {
 
 typedef struct {
     g10c_t c;
-    int16_t w[G_ND][G_PQ][16];
-    int16_t w2[G_ND][G_CLS][8][16];
-    int16_t w3[G_ND][36][4][16];
+    int16_t w[G_PQ][G_ND][16];
+    int16_t w2[G_CLS][8][G_ND][16];
+    int16_t w3[36][4][G_ND][16];
     int32_t sw[G_CLS][4][8];
     int32_t sw2[72][3][8];
     int32_t ew[2][10][4];
-    int32_t apm[G_ND][G_CLS][8][33];
+    int32_t apm[G_CLS][8][G_ND][33];
     /* by channel: the granule before's */
     int32_t ppv[2][576];
     int32_t st0[576];
@@ -409,57 +407,78 @@ typedef struct {
     int32_t cls, pq, nq, oq, n1c, kpos, n1t, g1, ah, ratio, zr, dq, n2c, n1, k, po, p2, wb, wp;
 } lctx_t;
 
-static int g_dec(gran_t *g, const lctx_t *x, int id, int bit)
-{
-    g10_t *m = g->m;
+/* a line's counters, weights and APM, at decision 0: decision id is id
+   places further on (the tables have the decision last, so that a line's
+   decisions share cache lines) */
+typedef struct {
     counter_t *c[11];
-    c[0] = &m->c.c0[id][x->cls][x->pq][x->nq];
-    c[1] = &m->c.c1[id][x->pq][x->oq][x->n1c];
-    c[2] = &m->c.c2[id][x->cls][x->kpos][x->n1t];
-    c[3] = &m->c.c3[id][x->g1][x->ah][x->nq];
-    c[4] = &m->c.c4[id][x->ratio][x->pq][x->zr];
-    c[5] = &m->c.c5[id][x->dq][x->n1c][x->n2c][x->cls];
-    c[6] = &m->c.c6[id][x->pq][x->n1][x->oq > 2 ? 2 : x->oq];
-    c[7] = &m->c.c7[id][x->cls][x->k];
-    c[8] = &m->c.c8[id][x->po][x->pq];
-    c[9] = &m->c.c9[id][x->p2][x->pq];
-    c[10] = &m->c.c10[id][x->wb][x->wp][x->n1t];
-    return g_mixv(g, bit, c, 11, m->w[id][x->pq], m->w2[id][x->cls][x->wb], m->w3[id][x->k >> 4][x->wp > 3 ? 3 : x->wp], m->apm[id][x->cls][x->nq]);
+    int16_t *w1, *w2, *w3;
+    int32_t *apm;
+} lbase_t;
+
+static void g_base(g10_t *m, const lctx_t *x, lbase_t *b)
+{
+    b->c[0] = m->c.c0[x->cls][x->pq][x->nq];
+    b->c[1] = m->c.c1[x->pq][x->oq][x->n1c];
+    b->c[2] = m->c.c2[x->cls][x->kpos][x->n1t];
+    b->c[3] = m->c.c3[x->g1][x->ah][x->nq];
+    b->c[4] = m->c.c4[x->ratio][x->pq][x->zr];
+    b->c[5] = m->c.c5[x->dq][x->n1c][x->n2c][x->cls];
+    b->c[6] = m->c.c6[x->pq][x->n1][x->oq > 2 ? 2 : x->oq];
+    b->c[7] = m->c.c7[x->cls][x->k];
+    b->c[8] = m->c.c8[x->po][x->pq];
+    b->c[9] = m->c.c9[x->p2][x->pq];
+    b->c[10] = m->c.c10[x->wb][x->wp][x->n1t];
+    b->w1 = m->w[x->pq][0];
+    b->w2 = m->w2[x->cls][x->wb][0];
+    b->w3 = m->w3[x->k >> 4][x->wp > 3 ? 3 : x->wp][0];
+    b->apm = m->apm[x->cls][x->nq][0];
 }
 
-/* the cost in bits of lines lo..hi-1 (pairs) with table t, signs left out;
-   -1 if t cannot code them */
-static int32_t pairs_cost(const int32_t *v, int32_t lo, int32_t hi, int t)
+static int g_dec(gran_t *g, const lbase_t *b, int id, int bit)
 {
-    int32_t k, cost = 0, size = HSIZE[t], lin = HLIN[t], ax, ay, e;
-    if (HOFF[t] == -2) return -1;
-    for (k = lo; k < hi; k += 2) {
-        ax = iabs(v[k]); ay = iabs(v[k + 1]);
-        if (HOFF[t] == -1) { if (ax || ay) return -1; continue; }
-        if (lin > 0) {
-            if (ax - 15 >= (1 << lin) || ay - 15 >= (1 << lin)) return -1;
-            if (ax >= 15) cost += lin;
-            if (ay >= 15) cost += lin;
-            e = (ax > 15 ? 15 : ax) * size + (ay > 15 ? 15 : ay);
-        } else {
-            if (ax >= size || ay >= size) return -1;
-            e = ax * size + ay;
-        }
-        cost += HLEN[HOFF[t] + e];
-    }
-    return cost;
+    counter_t *c[11];
+    int i;
+    for (i = 0; i < 11; i++) c[i] = b->c[i] + id;
+    return g_mixv(g, bit, c, 11, b->w1 + 16 * id, b->w2 + 16 * id, b->w3 + 16 * id, b->apm + 33 * id);
 }
 
 /* the table that codes lines lo..hi-1 in the fewest bits (the lowest of
-   equals), 32 for none */
+   equals), 32 for none, signs left out. The pairs are counted once, by
+   their values capped at 15 (a pair's place in a table with linbits); a
+   table that cannot code the largest value is skipped. */
 static int best_table(const int32_t *v, int32_t lo, int32_t hi)
 {
+    uint16_t h[256];
+    uint8_t cell[288];
+    int32_t ncell = 0, esc = 0, maxv = 0, k, i, c, bc = 0, ax, ay;
     int t, best = 32;
-    int32_t c, bc = 0;
     if (hi <= lo) return 32;
+    for (i = 0; i < 256; i++) h[i] = 0;
+    for (k = lo; k < hi; k += 2) {
+        int e;
+        ax = iabs(v[k]); ay = iabs(v[k + 1]);
+        if (ax > maxv) maxv = ax;
+        if (ay > maxv) maxv = ay;
+        esc += (ax >= 15) + (ay >= 15);
+        e = (ax > 15 ? 15 : ax) * 16 + (ay > 15 ? 15 : ay);
+        if (!h[e]) cell[ncell++] = (uint8_t)e;
+        h[e]++;
+    }
     for (t = 0; t < 32; t++) {
-        c = pairs_cost(v, lo, hi, t);
-        if (c >= 0 && (best == 32 || c < bc)) { best = t; bc = c; }
+        int32_t size = HSIZE[t], lin = HLIN[t], off = HOFF[t];
+        if (off == -2) continue;
+        if (off == -1) { if (maxv) continue; c = 0; }
+        else if (lin > 0) {
+            if (maxv - 15 >= (1 << lin)) continue;
+            c = esc * lin;
+            for (i = 0; i < ncell; i++) c += h[cell[i]] * HLEN[off + (cell[i] >> 4) * size + (cell[i] & 15)];
+        } else {
+            if (maxv >= size) continue;
+            c = 0;
+            for (i = 0; i < ncell; i++) c += h[cell[i]] * HLEN[off + (cell[i] >> 4) * size + (cell[i] & 15)];
+        }
+        if (best == 32 || c < bc) { best = t; bc = c; }
     }
     return best;
 }
@@ -518,6 +537,7 @@ int32_t pmpac_granule10(gran_t *g)
     for (k = 0; k < 4; k++) wsp += cap15(iabs(pv[k]));
     for (k = 0; k < 576; k++) {
         int32_t n1, n2, a0, am, a1, a, L, l, mag, sp, so, sb, neg;
+        lbase_t lb;
         uint32_t pr16;
         uint64_t mm;
         if (k >= nz) { v[k] = 0; continue; }
@@ -569,24 +589,25 @@ int32_t pmpac_granule10(gran_t *g)
         x.ratio = sump == 0 ? (sumx ? 1 : 0)
                 : 2 + (16 * (uint64_t)sumx >= 12 * (uint64_t)sump) + (16 * (uint64_t)sumx >= 20 * (uint64_t)sump);
         x.zr = n1 ? 0 : n2 ? 1 : (k > 2 && v[k - 3]) ? 2 : 3;
+        g_base(m, &x, &lb);
         mag = g->decoding ? 0 : iabs(v[k]);
         L = bitlen(mag);
         if (k >= nz1) {
             /* the count1 part: 0 or 1; the last one is not 0 */
             G10_PART(2);
             if (k == nz - 1) L = 1;
-            else L = g_dec(g, &x, D_ZC, mag != 0);
+            else L = g_dec(g, &lb, D_ZC, mag != 0);
             mag = L;
         } else {
             G10_PART(1);
             if (k == nz1 - 1) l = 2;                      /* the last one above 1 */
-            else if (g_dec(g, &x, D_Z, mag != 0) == 0) l = 0;
+            else if (g_dec(g, &lb, D_Z, mag != 0) == 0) l = 0;
             else l = 1;
             G10_PART(3);
             if (l) {
-                if (l == 1 && g_dec(g, &x, D_U1, L > 1)) l = 2;
+                if (l == 1 && g_dec(g, &lb, D_U1, L > 1)) l = 2;
                 if (l >= 2)
-                    while (l < 14 && g_dec(g, &x, D_U1 + l - 1, L > l)) l++;
+                    while (l < 14 && g_dec(g, &lb, D_U1 + l - 1, L > l)) l++;
             }
             L = l;
             if (L == 0) mag = 0;
@@ -599,7 +620,7 @@ int32_t pmpac_granule10(gran_t *g)
                     else if (L == 3) id = bit == 1 ? D_M3A : (m1 & 1) ? D_M3B1 : D_M3B0;
                     else if (L == 4) id = bit == 2 ? D_M4A : bit == 1 ? ((m1 & 1) ? D_M4B1 : D_M4B0) : D_M4C;
                     else id = bit == L - 2 ? D_M5A : D_MR;
-                    m1 = m1 * 2 + g_dec(g, &x, id, bv1);
+                    m1 = m1 * 2 + g_dec(g, &lb, id, bv1);
                 }
                 mag = m1;
             }
