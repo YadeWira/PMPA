@@ -177,8 +177,8 @@ const
   F_MDB = 0; F_PRIV = 1; F_SCFSI = 2; F_PART23 = 3; F_BIGV = 4; F_GAIN = 5;
   F_SFC = 6; F_WS = 7; F_BT = 8; F_MIX = 9; F_TAB = 10; { 10, 11, 12 }
   F_SUBG = 13; F_R0 = 14; F_R1 = 15; F_PRE = 16; F_SFS = 17; F_C1 = 18; F_CRC = 19;
-  F_QUADS = 20; F_TAIL = 21; F_ODD = 22; F_PIC = 23; F_PICMODE = 24;
-  N_FIELDS = 25;
+  F_QUADS = 20; F_TAIL = 21; F_ODD = 22; F_PIC = 23; F_PICMODE = 24; F_MDBD = 25;
+  N_FIELDS = 26;
   { the values' contexts: how many of each }
   N_CAP = 7;      { what the table allows: 1, 2, 3, 5, 7, 15, 15 and linbits }
   N_NB = 8;       { the two values before }
@@ -238,6 +238,7 @@ type
     bmix: TMixer;                                   { the other bytes (version 10) }
     lastFill: array[0..4095] of Byte;               { the last filler's first bits }
     lastFillN: Integer;
+    lastMdbD: Integer;                              { the last main_data_begin's distance (version 10) }
     vapm: TAPM;
     lastScf: array[0..1, 0..2, 0..63] of Integer;   { by channel, block kind, place }
     lastScf2: array[0..1, 0..2, 0..63] of Integer;  { the same, a granule further back (version 10) }
@@ -315,6 +316,7 @@ begin
   bmix.Init(B_INPUTS, 8, V_MIX_RATE);
   FillChar(lastFill, SizeOf(lastFill), 0);
   lastFillN := 0;
+  lastMdbD := 0;
   vapm.Init(16 * 8 * EST_BUCKETS, 7);
   FillChar(lastScf, SizeOf(lastScf), 0);
   FillChar(lastScf2, SizeOf(lastScf2), 0);
@@ -484,18 +486,30 @@ begin
   end;
 end;
 
-procedure CodeSideInfo(var m: TModel; var si: TSideInfo; withPart23: Boolean);
-var g, c, b, i: Integer; p: TGranuleInfo; last: TSideInfo;
+procedure CodeSideInfo(var m: TModel; var si: TSideInfo; withPart23: Boolean; mdbPred: Integer = -1);
+var g, c, b, i, mask, dd: Integer; p: TGranuleInfo; last: TSideInfo;
 begin
   last := m.lastSi;
+  if mdbPred >= 0 then
+  begin
+    { version 10: main_data_begin as how far before where the last main
+      data ended it starts (0 when nothing is between them) }
+    if si.lsf then mask := 255 else mask := 511;
+    dd := (mdbPred - si.mainDataBegin) and mask;
+    dd := CodeField(m, dd, 8 + Ord(not si.lsf), F_MDBD, m.lastMdbD);
+    m.lastMdbD := dd;
+    si.mainDataBegin := (mdbPred - dd) and mask;
+  end;
   if si.lsf then
   begin
-    si.mainDataBegin := CodeField(m, si.mainDataBegin, 8, F_MDB, last.mainDataBegin);
+    if mdbPred < 0 then
+      si.mainDataBegin := CodeField(m, si.mainDataBegin, 8, F_MDB, last.mainDataBegin);
     si.privateBits := CodeField(m, si.privateBits, si.nCh, F_PRIV, last.privateBits);
   end
   else
   begin
-    si.mainDataBegin := CodeField(m, si.mainDataBegin, 9, F_MDB, last.mainDataBegin);
+    if mdbPred < 0 then
+      si.mainDataBegin := CodeField(m, si.mainDataBegin, 9, F_MDB, last.mainDataBegin);
     if si.nCh = 1 then si.privateBits := CodeField(m, si.privateBits, 5, F_PRIV, last.privateBits)
     else si.privateBits := CodeField(m, si.privateBits, 3, F_PRIV, last.privateBits);
     for c := 0 to si.nCh - 1 do
@@ -1845,7 +1859,13 @@ begin
   siAt := pos + 4 + 2 * Ord(hd.hasCrc);
   if m.decoding then InitSideInfo(hd, si) else ReadSideInfo(d, siAt, hd, si);
   Part(2);
-  CodeSideInfo(m, si, ver < 4);
+  if ver >= 10 then
+  begin
+    i := Integer(run.slotBytes - (run.prevEnd + 7) div 8);
+    if i < 0 then i := 0;
+    CodeSideInfo(m, si, False, i);
+  end
+  else CodeSideInfo(m, si, ver < 4);
   if ver < 4 then
   begin
     if m.decoding then
