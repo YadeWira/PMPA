@@ -161,6 +161,9 @@ enum { D_Z, D_ZC, D_U1, D_M2 = D_U1 + 13, D_M3A, D_M3B0, D_M3B1, D_M4A, D_M4B0, 
 #define G_SLIM 255
 #define G_RATE 6
 #define G_INIT_W16 2800       /* 16384 is 1 */
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
 
 typedef struct {
     counter_t c0[G_ND][G_CLS][G_PQ][8];
@@ -324,17 +327,26 @@ static int32_t dot16(const int16_t *x, const int16_t *w)
     return r >> 14;
 }
 
-/* err fits 16 bits (4095 times G_RATE); each weight moves by x times err
-   over 65536, rounded, saturated */
+/* err fits 16 bits (4095 times G_RATE): each weight moves by x times err
+   over 65536, rounded half up, saturated to 16 bits. With SSE2 the very
+   same numbers: the product's high half plus the top bit of its low half. */
 static void train16(const int16_t *x, int16_t *w, int32_t err)
 {
-    int16_t e = (int16_t)((err + 1) >> 1), d[16];
+#ifdef __SSE2__
+    __m128i e = _mm_set1_epi16((int16_t)err), a, d;
+    a = _mm_loadu_si128((const __m128i *)x);
+    d = _mm_add_epi16(_mm_mulhi_epi16(a, e), _mm_srli_epi16(_mm_mullo_epi16(a, e), 15));
+    _mm_storeu_si128((__m128i *)w, _mm_adds_epi16(_mm_loadu_si128((const __m128i *)w), d));
+    a = _mm_loadu_si128((const __m128i *)(x + 8));
+    d = _mm_add_epi16(_mm_mulhi_epi16(a, e), _mm_srli_epi16(_mm_mullo_epi16(a, e), 15));
+    _mm_storeu_si128((__m128i *)(w + 8), _mm_adds_epi16(_mm_loadu_si128((const __m128i *)(w + 8)), d));
+#else
     int i;
-    for (i = 0; i < 16; i++) d[i] = (int16_t)((x[i] * e + 16384) >> 15);
     for (i = 0; i < 16; i++) {
-        int32_t v = w[i] + d[i];
+        int32_t v = w[i] + ((x[i] * err + 32768) >> 16);
         w[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
     }
+#endif
 }
 
 static int g_mixv(gran_t *g, int bit, counter_t **c, int n, int16_t *w, int16_t *w2, int16_t *w3, int32_t *apm)
