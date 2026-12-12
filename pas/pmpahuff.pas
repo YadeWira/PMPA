@@ -174,6 +174,9 @@ begin
     if i < r1 then t := gi.table[0]
     else if i < r2 then t := gi.table[1]
     else t := gi.table[2];
+    { a table is 5 bits: anything else is damage (checked here: the release
+      build has no range checks in this unit) }
+    if (t < 0) or (t > 31) then Exit;
     if HUFF_OFFSET[t] = -2 then Exit;          { tables 4 and 14 }
     if HUFF_OFFSET[t] = -1 then
     begin
@@ -251,6 +254,7 @@ begin
     if i < r1 then t := gi.table[0]
     else if i < r2 then t := gi.table[1]
     else t := gi.table[2];
+    if (t < 0) or (t > 31) then Exit;          { as in DecodeValues }
     x := v[i]; y := v[i + 1];
     if HUFF_OFFSET[t] = -2 then Exit;
     if HUFF_OFFSET[t] = -1 then

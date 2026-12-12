@@ -716,6 +716,9 @@ int32_t pmpac_granule10(gran_t *g)
         t = g->table[j];
         if (g_one(g, t == best, &m->c.tEq[j][best][m->tEqPrev[ch]], LIMIT_STRUCT)) t = best;
         else t = g_tree(g, m->c.tT[best], 5, t, LIMIT_STRUCT);
+        /* best is 32 when no table fits: the encoder's table never equals
+           it, so only a damaged stream decodes it (there are 32 tables) */
+        if (t > 31) return 0;
         m->tEqPrev[ch] = t == best;
         g->table[j] = t;
     }

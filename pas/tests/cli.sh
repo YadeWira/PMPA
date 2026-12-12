@@ -288,6 +288,13 @@ check "t: OK for each that verifies, rc 0, nothing written" bash -c "
 check "t with a damaged one: FAILED for it, rc 1" bash -c "
   ! '$PMPA' t '$W/pmpa/l3_cbr128_44k_joint.pmpa' '$W/damaged.pmpa' > '$W/t.out' 2> '$W/t.err' &&
   grep -q ': OK' '$W/t.out' && grep -q 'damaged.pmpa: FAILED' '$W/t.err'"
+# a flipped bit that made version 10 decode table 32 (there are 32 tables,
+# 0 to 31): 0.6.0 read past its Huffman tables, then took 76 s and 4.5 GB
+# before refusing it; now it is refused at once
+python3 -I -c "
+import sys; d = bytearray(open(sys.argv[1], 'rb').read()); d[-76] ^= 1; open(sys.argv[2], 'wb').write(d)" "$W/pmpa/l3_cbr128_44k_joint.pmpa" "$W/table32.pmpa"
+check "x of a stream damaged into table 32: refused within 10 s, rc 1" bash -c "
+  timeout 10 '$PMPA' x -q -f -o '$W/table32.mp3' '$W/table32.pmpa'; [ \$? -eq 1 ] && [ ! -e '$W/table32.mp3' ]"
 check "t on an MP3: rc 1" test "$(rc "$PMPA" t "$W/in/l3_cbr128_44k_joint.mp3")" -eq 1
 check "t -o: rc 2" test "$(rc "$PMPA" t "$W/g.pmpa" -o "$W/tt/")" -eq 2
 
