@@ -580,31 +580,58 @@ begin
   Result := run.offs[k] + idx - run.cums[k];
 end;
 
-{ n bits of the slot stream from bit a, packed from bit 0 of the result }
+{ n bits of the slot stream from bit a, packed from bit 0 of the result;
+  a piece of one byte at a time }
 function GetSlotBits(const d: TBytes; var run: TRun; a: Int64; n: Integer): TBytes;
-var j: Integer; bit: Int64;
+var j, off, take, o2: Integer; bit: Int64; c: Cardinal;
 begin
   Result := nil;
   SetLength(Result, n div 8 + 1);
-  for j := 0 to n - 1 do
+  j := 0;
+  while j < n do
   begin
     bit := a + j;
-    if ((d[SlotByte(run, bit shr 3)] shr (7 - Integer(bit and 7))) and 1) <> 0 then
-      Result[j shr 3] := Result[j shr 3] or (1 shl (7 - (j and 7)));
+    off := Integer(bit and 7);
+    take := 8 - off;
+    if take > n - j then take := n - j;
+    c := (Cardinal(d[SlotByte(run, bit shr 3)]) shr (8 - off - take)) and ((Cardinal(1) shl take) - 1);
+    if c <> 0 then
+    begin
+      o2 := j and 7;
+      if o2 + take <= 8 then
+        Result[j shr 3] := Result[j shr 3] or Byte(c shl (8 - o2 - take))
+      else
+      begin
+        Result[j shr 3] := Result[j shr 3] or Byte(c shr (o2 + take - 8));
+        Result[j shr 3 + 1] := Result[j shr 3 + 1] or Byte(c shl (16 - o2 - take));
+      end;
+    end;
+    Inc(j, take);
   end;
 end;
 
 { the first n bits of src into the slot stream from bit a (whose bits are 0) }
 procedure PutSlotBits(var d: TBytes; var run: TRun; a: Int64; const src: TBytes; n: Integer);
-var j: Integer; bit, at: Int64;
+var j, off, take, o2: Integer; bit, at: Int64; c: Cardinal;
 begin
-  for j := 0 to n - 1 do
-    if ((src[j shr 3] shr (7 - (j and 7))) and 1) <> 0 then
+  j := 0;
+  while j < n do
+  begin
+    bit := a + j;
+    off := Integer(bit and 7);
+    take := 8 - off;
+    if take > n - j then take := n - j;
+    o2 := j and 7;
+    if o2 + take <= 8 then c := Cardinal(src[j shr 3]) shr (8 - o2 - take)
+    else c := ((Cardinal(src[j shr 3]) shl 8) or src[j shr 3 + 1]) shr (16 - o2 - take);
+    c := c and ((Cardinal(1) shl take) - 1);
+    if c <> 0 then
     begin
-      bit := a + j;
       at := SlotByte(run, bit shr 3);
-      d[at] := d[at] or (1 shl (7 - Integer(bit and 7)));
+      d[at] := d[at] or Byte(c shl (8 - off - take));
     end;
+    Inc(j, take);
+  end;
 end;
 
 { the bits [a, b) of the run's slot stream, in the file's bytes }

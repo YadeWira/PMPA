@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <math.h>
 static double G10C[16];
+static double G10K[16];
 static int G10P;
 static const char *G10N[16] = {"extent", "zero", "zero count1", "length", "mantissa", "signs",
     "big values", "quads", "regions", "tables", "count1 table"};
@@ -31,7 +32,7 @@ __attribute__((destructor)) static void g10_report(void)
 {
     double t = 0; int i;
     for (i = 0; i < 11; i++) t += G10C[i];
-    for (i = 0; i < 11; i++) fprintf(stderr, "%-14s %12.0f B  %5.2f%%\n", G10N[i], G10C[i] / 8, 100 * G10C[i] / (t > 0 ? t : 1));
+    for (i = 0; i < 11; i++) fprintf(stderr, "%-14s %12.0f B  %5.2f%%  %11.0f decisions\n", G10N[i], G10C[i] / 8, 100 * G10C[i] / (t > 0 ? t : 1), G10K[i]);
     fprintf(stderr, "%-14s %12.0f B\n", "granules", t / 8);
 }
 #define G10_PART(n) (G10P = (n))
@@ -270,7 +271,7 @@ typedef struct {
 static int g_bit(gran_t *g, int bit, int32_t p)
 {
 #ifdef G10_COSTS
-    if (!g->decoding) { int32_t q = p < 1 ? 1 : p > 65535 ? 65535 : p; G10C[G10P] -= log2(bit ? q / 65536.0 : 1 - q / 65536.0); }
+    if (!g->decoding) { int32_t q = p < 1 ? 1 : p > 65535 ? 65535 : p; G10C[G10P] -= log2(bit ? q / 65536.0 : 1 - q / 65536.0); G10K[G10P] += 1; }
 #endif
     if (g->decoding) return dec_bit(g->dec, p);
     enc_bit(g->enc, bit, p);

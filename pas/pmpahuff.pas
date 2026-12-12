@@ -142,13 +142,15 @@ end;
 { reads a code of the table whose entries start at `first`; -1 if the bits
   end first }
 function ReadCode(var r: TBitReader; first: Integer): Integer;
-var node, b: Integer;
+var node, b, t: Integer;
 begin
   node := 0;
+  t := TreeOf[first];
   repeat
     if r.pos >= r.limit then Exit(-1);
-    b := Integer(r.Get(1));
-    node := Trees[TreeOf[first]].child[node, b];
+    b := (r.d[r.pos shr 3] shr (7 - Integer(r.pos and 7))) and 1;
+    Inc(r.pos);
+    node := Trees[t].child[node, b];
     if node = 0 then Exit(-1);        { cannot happen with a complete code }
   until node < 0;
   Result := -node - 1;

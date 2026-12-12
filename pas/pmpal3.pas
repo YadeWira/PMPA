@@ -147,8 +147,19 @@ begin
 end;
 
 function TBitReader.Get(n: Integer): Cardinal;
-var i: Integer;
+var i, off: Integer; at: Int64; w: Cardinal;
 begin
+  at := pos shr 3;
+  off := Integer(pos and 7);
+  if (n > 0) and (pos + n <= limit) and (off + n <= 32) and (at + 4 <= Length(d)) then
+  begin
+    { the 32 bits from pos's byte on, at once: the same bits }
+    w := (Cardinal(d[at]) shl 24) or (Cardinal(d[at + 1]) shl 16) or
+         (Cardinal(d[at + 2]) shl 8) or Cardinal(d[at + 3]);
+    Result := (w shl off) shr (32 - n);
+    Inc(pos, n);
+    Exit;
+  end;
   Result := 0;
   for i := 1 to n do
   begin
@@ -166,15 +177,36 @@ begin
 end;
 
 procedure TBitWriter.Put(v: Cardinal; n: Integer);
-var i: Integer;
+var off, take: Integer; c: Cardinal; at, old: Int64;
 begin
-  if (pos + n + 7) shr 3 > Length(d) then
-    SetLength(d, 2 * Length(d) + ((n + 7) shr 3) + 16);
-  for i := n - 1 downto 0 do
+  if n <= 0 then Exit;
+  if (pos + n + 32) shr 3 > Length(d) then
   begin
-    if ((v shr i) and 1) <> 0 then
-      d[pos shr 3] := d[pos shr 3] or (1 shl (7 - (pos and 7)));
-    Inc(pos);
+    old := Length(d);
+    SetLength(d, 2 * old + ((n + 7) shr 3) + 16);
+    FillChar(d[old], Length(d) - old, 0);
+  end;
+  at := pos shr 3;
+  off := Integer(pos and 7);
+  if off + n <= 32 then
+  begin
+    { the bits of d are 0 where it writes: 4 bytes OR'd at once }
+    c := (v shl (32 - n)) shr off;
+    d[at] := d[at] or Byte(c shr 24);
+    d[at + 1] := d[at + 1] or Byte(c shr 16);
+    d[at + 2] := d[at + 2] or Byte(c shr 8);
+    d[at + 3] := d[at + 3] or Byte(c);
+    Inc(pos, n);
+    Exit;
+  end;
+  while n > 0 do
+  begin
+    off := Integer(pos and 7);
+    take := 8 - off;
+    if take > n then take := n;
+    c := (v shr (n - take)) and ((Cardinal(1) shl take) - 1);
+    d[pos shr 3] := d[pos shr 3] or Byte(c shl (8 - off - take));
+    Inc(pos, take); Dec(n, take);
   end;
 end;
 
@@ -252,6 +284,8 @@ begin
   r := Default(TBitReader);
   w.Init(hd.sideInfoBytes);
   Walk(s, r, @w);
+  { Put may grow d past what it wrote }
+  SetLength(w.d, hd.sideInfoBytes);
   Result := w.d;
 end;
 
