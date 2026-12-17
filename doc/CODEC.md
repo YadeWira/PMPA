@@ -547,3 +547,50 @@ not change (71.66%).
 It is slower: on the Layer III set, on one thread, 77 s to compress and
 35 s to extract, where 0.5.2 takes 44 s and 21 s (balrogg -20: 22 s and
 23 s).
+
+## The stream, version 11: a lighter value model (17/12/2026)
+
+Version 10's model of a Layer III line is time: every decision mixed 13
+counters, three sets of weights and two APMs, some 160 million decisions on
+the Layer III set, each done twice when compressing (once to code, once to
+check). Taking the counters out one at a time on that set (version 10:
+81.066%) showed six that were worth little, each by the points it cost
+when left out: 0, the class, the prediction and the two lines before
+(+0.002); 1, the prediction, channel 0's value and the line before
+(+0.011); 2, the class, the line's place and the line before (+0.008); 3,
+the granule before's value at this step, its next two lines and the lines
+before (+0.008); 6, the prediction, the line before and channel 0's value
+(+0.018); 11, how far the region's end is, and the prediction (+0.006).
+The ones that matter are 7, the class and the line (+0.30), and 8,
+channel 0's value at this channel's step, and the prediction (+0.16).
+
+Version 11 is version 10 with two changes, and nothing else:
+
+1. A line's decisions mix 7 counters: version 10's 4, 5, 7, 8, 9, 10 and
+   12. The weights, the mixers and the APMs are version 10's.
+2. The mantissa of a value of 16 and more (every bit below its top one:
+   the decisions from `D_M5A` on) is coded by one counter alone, counter
+   0's own places for those decisions, with no mixing: those bits are close
+   to a coin. Values below 16 keep the full mix for theirs.
+
+`gran_t.lite` (`pas/pmpag10.c`; the field version 10 left as padding)
+picks the model, so one build reads both; `g_mixv` is inlined into each caller, so that the
+7-counter mix is compiled for 7.
+
+On the speed set, one thread, every file back byte for byte (the same
+machine, the same run):
+
+| | version 10 | version 11 |
+|---|---|---|
+| Layer III set (11 files, 24.2 MB) | 81.11% | 81.18% |
+| MP3 with covers (55, 56.9 MB) | 76.63% | 76.74% |
+| the corpus's MPEG audio (24, 31.4 MB) | 80.49% | 80.54% |
+| Layer II and I (56, 43.9 MB) | 71.66% | 71.66% |
+| Layer III set, compress | 58.7 s | 51.5 s |
+| Layer III set, extract | 27.1 s | 23.8 s |
+
+About 12% faster for 0.07 points. Tried and left out: the signs by one or
+two counters with no mixer (14% faster than version 10 together with the
+rest, but +0.45 points: it would have taken most of the lead over balrogg
+on Layer III), and all the mantissa bits by one counter (+0.26). Reading a
+version 10 stream is as fast as before (21.2 s on the set, both builds).

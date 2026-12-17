@@ -28,7 +28,8 @@ Flags past the stored flag, and versions past 1, are refused
 | 7 | 0.1.0 (bands of 2 MiB, C hot loops) | every release since 0.1.0 |
 | 8 | 0.2.0 and later (version 7, and the JPEG pictures in ID3v2 tags through PJA) | every release since 0.2.0 |
 | 9 | 0.4.0 and later (version 8's layout, the pictures through PJA 0.9.8, which may write streams PJA 0.6 cannot read) | every release since 0.4.0 |
-| 10 | 0.6.0 and later (Layer III's values before their side information, a new model in C; the filler, `main_data_begin` and the other bytes modelled anew) | every release since 0.6.0 |
+| 10 | 0.6.0 to 0.7.x (Layer III's values before their side information, a new model in C; the filler, `main_data_begin` and the other bytes modelled anew) | every release since 0.6.0 |
+| 11 | 0.8.0 and later (version 10 with a lighter model of Layer III's values: 7 counters in place of 13, the long mantissas' low bits by one counter) | every release since 0.8.0 |
 
 A version past its own is refused as `FutureVersion` before it is decoded,
 never read as something else. A stream version that is published is never

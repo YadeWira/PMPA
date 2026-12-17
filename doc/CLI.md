@@ -40,7 +40,7 @@ All warnings and errors go to stderr.
 
 | exit status | when |
 |---|---|
-| 0 | every file went through (`t`: every `.pmpa` verified; `selftest`: every check passed) |
+| 0 | every file went through (`t`: every `.pmpa` verified; `selftest`: every check passed; `info`: every file read and described, one that PMPA refuses included: that is its answer) |
 | 1 | a file failed: it is not what the command takes, it is damaged, it could not be read or written (each with its line on stderr); the command's own output could not be written (a full disk, `pmpa: could not write the output: ...`); `selftest`: a check failed |
 | 2 | usage error: an unknown command or option, a value out of range, an option for another command, `--cpu` with a path not here |
 | 3 | a bug in PMPA: an exception that is not about the file or the system (a range check, an access violation, an assertion; not a read or a write the system refused, nor memory it did not give). The run ends with `This is a bug in PMPA. Please run: pmpa report FILE and open an issue at https://github.com/YadeWira/PMPA/issues` |
@@ -65,7 +65,9 @@ for each that does not (exit 1). Takes `-th`, `-q`, `--max-output`,
 
 ### `pmpa info FILE...`
 
-Any file: what it is and what PMPA does with it. Each format has a provider
+Any file: what it is and what PMPA does with it. A file PMPA does not take
+is an answer, not a failure (`pmpa: refuses it: ...`, exit 0); only a file
+that cannot be read gives exit 1. Each format has a provider
 (`pas/pmpainfo.pas`; a new format is one more unit):
 
 - **.pmpa** (`pas/pmpainfopmpa.pas`): the container (version, flags, the

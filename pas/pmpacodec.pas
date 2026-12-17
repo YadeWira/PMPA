@@ -51,7 +51,7 @@ interface
 uses SysUtils, pmpampeg, pmpal3, pmpahuff, pmpal12;
 
 const
-  STREAM_VERSION = 10;
+  STREAM_VERSION = 11;
   PMPA_VERSION = '0.7.0';
 
 type
@@ -114,7 +114,8 @@ type
     bigValues, quads: LongInt;
     table: array[0..2] of LongInt;
     region0, region1, count1Table: LongInt;
-    decoding, pad: LongInt;
+    decoding: LongInt;
+    lite: LongInt;    { version 11: the lighter value model }
     enc: ^TEncC;
     dec: ^TDecC;
   end;
@@ -1408,6 +1409,7 @@ begin
   for i := 0 to 2 do a.table[i] := gi.table[i];
   a.region0 := gi.region0; a.region1 := gi.region1; a.count1Table := gi.count1Table;
   a.decoding := Ord(m.decoding);
+  a.lite := Ord(m.ver >= 11);
   if m.decoding then
   begin
     dc.x1 := m.dec.x1; dc.x2 := m.dec.x2; dc.x := m.dec.x;

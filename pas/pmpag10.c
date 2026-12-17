@@ -263,7 +263,8 @@ typedef struct {
     g10_t *m;
     int32_t ch, cls, winSwitch, r1fixed;
     int32_t bigValues, quads, table[3], region0, region1, count1Table;
-    int32_t decoding, pad;
+    int32_t decoding;
+    int32_t lite;                   /* version 11: the lighter model (g_dec11) */
     enc_t *enc;
     dec_t *dec;
 } gran_t;
@@ -366,6 +367,9 @@ static void train16(const int16_t *x, int16_t *w, int32_t err)
 #endif
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((always_inline)) inline
+#endif
 static int g_mixv(gran_t *g, int bit, counter_t **c, int n, int16_t *w, int16_t *w2, int16_t *w3, int32_t *apm, int32_t *apm2)
 {
     int16_t x[16];
@@ -461,12 +465,35 @@ static void g_base(g10_t *m, const lctx_t *x, lbase_t *b)
     b->apm2 = m->apm2[x->pq][x->k / 144][0];
 }
 
-static int g_dec(gran_t *g, const lbase_t *b, int id, int bit)
+static int g_dec10(gran_t *g, const lbase_t *b, int id, int bit)
 {
     counter_t *c[13];
     int i;
     for (i = 0; i < 13; i++) c[i] = b->c[i] + id;
     return g_mixv(g, bit, c, 13, b->w1 + 16 * id, b->w2 + 16 * id, b->w3 + 16 * id, b->apm + 33 * id, b->apm2 + 33 * id);
+}
+
+/* version 11: seven of the thirteen counters (4, 5, 7, 8, 9, 10, 12; the
+   other six were worth 0.11% of the Layer III set together), and the
+   mantissa of a value of 16 and more (the decisions from D_M5A on) by
+   counter 0 alone (its table's own places for those decisions) */
+static int g_dec11(gran_t *g, const lbase_t *b, int id, int bit)
+{
+    counter_t *c[7];
+    if (id >= D_M5A) {
+        counter_t *q = b->c[0] + id;
+        bit = g_bit(g, bit, q->p ? q->p : 1);
+        counter_update(q, bit, G_LIM);
+        return bit;
+    }
+    c[0] = b->c[4] + id; c[1] = b->c[5] + id; c[2] = b->c[7] + id; c[3] = b->c[8] + id;
+    c[4] = b->c[9] + id; c[5] = b->c[10] + id; c[6] = b->c[12] + id;
+    return g_mixv(g, bit, c, 7, b->w1 + 16 * id, b->w2 + 16 * id, b->w3 + 16 * id, b->apm + 33 * id, b->apm2 + 33 * id);
+}
+
+static int g_dec(gran_t *g, const lbase_t *b, int id, int bit)
+{
+    return g->lite ? g_dec11(g, b, id, bit) : g_dec10(g, b, id, bit);
 }
 
 /* the table that codes lines lo..hi-1 in the fewest bits (the lowest of

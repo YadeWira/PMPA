@@ -290,9 +290,10 @@ check "t with a damaged one: FAILED for it, rc 1" bash -c "
   grep -q ': OK' '$W/t.out' && grep -q 'damaged.pmpa: FAILED' '$W/t.err'"
 # a flipped bit that made version 10 decode table 32 (there are 32 tables,
 # 0 to 31): 0.6.0 read past its Huffman tables, then took 76 s and 4.5 GB
-# before refusing it; now it is refused at once
-python3 -I -c "
-import sys; d = bytearray(open(sys.argv[1], 'rb').read()); d[-76] ^= 1; open(sys.argv[2], 'wb').write(d)" "$W/pmpa/l3_cbr128_44k_joint.pmpa" "$W/table32.pmpa"
+# before refusing it; now it is refused at once. The stream 0.6.0 wrote for
+# tests/mp3/l3_cbr128_44k_joint.mp3, bit 0 of its 76th byte from the end
+# flipped (pas/tests/table32_v10.pmpa)
+cp "$(dirname "$0")/table32_v10.pmpa" "$W/table32.pmpa"
 check "x of a stream damaged into table 32: refused within 10 s, rc 1" bash -c "
   timeout 10 '$PMPA' x -q -f -o '$W/table32.mp3' '$W/table32.pmpa'; [ \$? -eq 1 ] && [ ! -e '$W/table32.mp3' ]"
 check "t on an MP3: rc 1" test "$(rc "$PMPA" t "$W/in/l3_cbr128_44k_joint.mp3")" -eq 1
@@ -379,7 +380,7 @@ check "--json: original_size and pmpa_size in a, x, t, list; info's stream_versi
 import json, sys
 o = [json.loads(l) for l in open(sys.argv[1])]
 for k in range(4): assert o[k][\"original_size\"] == 8064 and o[k][\"pmpa_size\"] > 0, o[k]
-assert o[4][\"pmpa\"][\"stream_version\"] == 10, o[4]' '$W/jn.txt'"
+assert o[4][\"pmpa\"][\"stream_version\"] == 11, o[4]' '$W/jn.txt'"
 check "--json is not for bench: rc 2" test "$(rc "$PMPA" bench --json "$W/g.pmpa")" -eq 2
 
 echo "--- bench"
