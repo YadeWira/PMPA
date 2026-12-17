@@ -63,14 +63,19 @@ records, each a tag byte:
   00 n bytes              n raw bytes (n a LEB128 number, 1 to 256 KiB)
   01 size n stream        a run of `size` bytes as PMPA's codec stream of n bytes
                           (pmpacodec.EncodeFile; 0 < n < size <= 256 MiB)
+  02 n bytes              n raw bytes, 1 to 64 MiB (since 0.7.0)
   FF                      the end
 ```
 
-Tags 02 to FE are left for records of later releases: a decoder that meets
+Tags 03 to FE are left for records of later releases: a decoder that meets
 one stops with `PMPA_E_VERSION`, as it does at a filter version past its
 own or a run whose codec stream is of a later version. Raw bytes go out in
-records of 256 KiB counted from the end of the last run written, so the
-stream is the same however the input was read, and whatever the threads.
+records of 64 MiB counted from the end of the last run written, so the
+stream is the same however the input was read, and whatever the threads;
+a record of up to 256 KiB as 00, as 0.6 wrote them (a stream without
+longer raw runs is the very one 0.6 wrote), a longer one as 02. One record
+for a whole raw run lets the next filter of a chain find the files in it
+uncut. A decoder before 0.7.0 stops at a record 02 with `PMPA_E_VERSION`.
 
 ### Threads
 
@@ -121,9 +126,10 @@ bytes), all the files in one stream with bytes and false frame headers
 between them through the filter, read 1 byte to 1 MiB at a time (the same
 stream every time, and on one thread), damaged and cut filter streams, and
 what a newer PMPA would write (a `.pmpa` of format version 2, codec
-streams of versions 10 to 255, `PMPF` 02, records 02 to FE, a run record of
-a later codec stream): `PMPA_E_VERSION` every time. 249 checks on the
-repository's samples.
+streams of versions 10 to 255, `PMPF` 02, records 03 to FE, a run record of
+a later codec stream): `PMPA_E_VERSION` every time; 64 MiB and 300,000 raw
+bytes in two records 02 and back, records 02 of 0 bytes or past 64 MiB
+refused. 255 checks on the repository's samples.
 
 ## The 7-Zip plugin
 
@@ -142,15 +148,16 @@ be 7-Zip's: the x64 `pmpa.dll` for 64-bit 7-Zip, the x86 one for 32-bit
 7z x music.7z
 ```
 
-With PJA's plugin in the same chain, PJA goes first:
-`-m0=PJA -m1=PMPA -m2=LZMA2`. `PMPF` 01 passes the bytes that are not
-MPEG audio on in raw records of at most 256 KiB, a tag and a length
-between them: a JPEG longer than what is left of a record reaches the next
-filter cut in two, and PJA leaves it as it is. The other way round costs
-little, as MPEG frames are found again after a record's header (measured,
-13 MP3 and a PDF of 95 JPEG, 79.5 MB: 54.2 MB with PJA first, 57.8 MB with
-PMPA first, 53.9 MB with each kind on its own; found by maadjordan on
-encode.su, measured by PJA).
+With PJA's plugin in the same chain, the order does not matter since
+PMPA 0.7.0 and PJA 0.9.17: each passes the bytes it does not take on in
+one record of up to 64 MiB, so the other finds its files uncut. 13 MP3 and
+a PDF of 95 JPEG (79.5 MB), `-mmt=8`: 53,500,251 bytes with
+`-m0=PMPA -m1=PJA -m2=LZMA2`, 53,500,250 with PJA first. Before, both cut
+raw bytes into records of 256 KiB with a header between them, and a JPEG
+reached PJA cut in two: 57.8 MB with PMPA first, 54.2 MB with PJA first
+(found by maadjordan on encode.su, measured by PJA). With an older plugin
+on either side, put PJA first. The price: up to 64 MiB more memory in the
+filter, compressing and extracting.
 
 A stream a newer PMPA wrote (`PMPA_E_VERSION`) comes out of the plugin as
 `E_NOTIMPL`, which 7-Zip reports as "Unsupported Method" for the block's
