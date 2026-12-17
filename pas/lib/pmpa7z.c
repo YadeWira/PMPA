@@ -349,6 +349,6 @@ HRESULT pmpa7z_GetModuleProp(uint32_t prop, propvariant_t *v) {
   if (!v) return E_INVALIDARG;
   v->vt = VT_EMPTY;
   if (prop == M_INTERFACE_TYPE) { v->vt = VT_UI4; v->v.u32 = 0; }   /* no virtual destructor */
-  else if (prop == M_VERSION) { v->vt = VT_UI4; v->v.u32 = (0u << 16) | 70u; }   /* 0.70 = PMPA 0.7.0, checked against PMPA_VERSION by run_tests.sh */
+  else if (prop == M_VERSION) { v->vt = VT_UI4; v->v.u32 = (0u << 16) | 80u; }   /* 0.80 = PMPA 0.8.0, checked against PMPA_VERSION by run_tests.sh */
   return S_OK;
 }
