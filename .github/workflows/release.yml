@@ -139,3 +139,15 @@ jobs:
           gh release download "$TAG" --dir all --pattern 'pmpa-*'
           (cd all && sha256sum pmpa-* > SHA256SUMS && cat SHA256SUMS)
           gh release upload "$TAG" all/SHA256SUMS --clobber
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - name: The notes, from the wiki's Releases page
+        run: |
+          git clone -q --depth 1 "https://github.com/$GH_REPO.wiki.git" wiki
+          gh release view "$TAG" --json assets -q '.assets[].name' > assets.txt
+          if python3 src/scripts/relnotes.py "${TAG#v}" wiki/Releases.md assets.txt > notes.md; then
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            echo "::warning::no notes for $TAG in the wiki's Releases page: write them there, then gh release edit"
+          fi
