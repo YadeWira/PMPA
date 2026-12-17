@@ -328,10 +328,20 @@ static int g_mix3(gran_t *g, int bit, counter_t **c, int n, int32_t *w, int32_t 
    three weight sets averaged, then the APM */
 static int32_t dot16(const int16_t *x, const int16_t *w)
 {
+#ifdef __SSE2__
+    /* pmaddwd: the same sum, as int32 addition wraps the same in any order */
+    __m128i m = _mm_add_epi32(
+        _mm_madd_epi16(_mm_loadu_si128((const __m128i *)x), _mm_loadu_si128((const __m128i *)w)),
+        _mm_madd_epi16(_mm_loadu_si128((const __m128i *)(x + 8)), _mm_loadu_si128((const __m128i *)(w + 8))));
+    m = _mm_add_epi32(m, _mm_shuffle_epi32(m, 0x4E));
+    m = _mm_add_epi32(m, _mm_shuffle_epi32(m, 0xB1));
+    return _mm_cvtsi128_si32(m) >> 14;
+#else
     int32_t r = 0;
     int i;
     for (i = 0; i < 16; i++) r += x[i] * w[i];
     return r >> 14;
+#endif
 }
 
 /* err fits 16 bits (4095 times G_RATE): each weight moves by x times err
