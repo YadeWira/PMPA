@@ -142,6 +142,16 @@ be 7-Zip's: the x64 `pmpa.dll` for 64-bit 7-Zip, the x86 one for 32-bit
 7z x music.7z
 ```
 
+With PJA's plugin in the same chain, PJA goes first:
+`-m0=PJA -m1=PMPA -m2=LZMA2`. `PMPF` 01 passes the bytes that are not
+MPEG audio on in raw records of at most 256 KiB, a tag and a length
+between them: a JPEG longer than what is left of a record reaches the next
+filter cut in two, and PJA leaves it as it is. The other way round costs
+little, as MPEG frames are found again after a record's header (measured,
+13 MP3 and a PDF of 95 JPEG, 79.5 MB: 54.2 MB with PJA first, 57.8 MB with
+PMPA first, 53.9 MB with each kind on its own; found by maadjordan on
+encode.su, measured by PJA).
+
 A stream a newer PMPA wrote (`PMPA_E_VERSION`) comes out of the plugin as
 `E_NOTIMPL`, which 7-Zip reports as "Unsupported Method" for the block's
 files, and damaged data as "Data Error".

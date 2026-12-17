@@ -175,6 +175,14 @@ the solid block, tags included, and passes every other byte on. Extracting
 needs the plugin too. On the three sets above: 80.48%, 76.61% and 69.19%,
 where 7-Zip alone makes 95.72%, 95.01% and 87.35% ([details][wLib]).
 
+**With PJA's plugin too** (folders of MP3 and JPEG, or PDFs full of JPEG):
+put PJA first, `-m0=PJA -m1=PMPA -m2=LZMA2`. PMPA's filter passes other
+bytes on in records of 256 KiB with a short header between them, so after
+it no JPEG reaches PJA whole; MP3 frames find their way again after PJA's
+records. On a set of 13 MP3 and a PDF of 95 JPEG (79.5 MB): 54.2 MB with
+PJA first, 57.8 MB with PMPA first, 53.9 MB with each kind compressed on
+its own. A filter that passes them on uncut is being worked out with PJA.
+
 **[zpaq-std](https://github.com/YadeWira/zpaq-std)**: not yet; a plugin
 whose blocks any zpaq extracts is planned, as PJA and PPA have them
 ([zpaq-std plugin][wPlugin]).
