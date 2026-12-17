@@ -11,8 +11,10 @@
        00 n bytes                  n raw bytes (n a LEB128 number, >= 1)
        01 size n stream            a run of `size` bytes, as PMPA's codec
                                    stream of n bytes (pmpacodec.EncodeFile)
+       02 n bytes                  n raw bytes, n up to RAW_LONG (since 0.7.0;
+                                   the next filter gets them uncut)
        FF                          the end
-     02 to FE are left for records of later releases: a decoder that meets
+     03 to FE are left for records of later releases: a decoder that meets
      one stops with PMPA_E_VERSION, as it does at a version past its own.
 
    MPEG audio has no end marker: what the encoder takes is a run of frames,
@@ -87,10 +89,11 @@ enum {
   MIN_RUN = 3,                  /* frames in a row to take a run */
   PAD_MAX = 65536,              /* zero bytes after an ID3v2 tag, before the frames */
   WINDOW = 1 << 20,             /* the encoder's first buffer */
-  RAW_RUN = 1 << 18,            /* the longest raw record */
+  RAW_RUN = 1 << 18,            /* the longest record 00 */
+  RAW_LONG = 64 << 20,          /* the longest record 02 */
   AHEAD_BYTES = 64 << 20,       /* the files' bytes in the pool at most */
   IOBUF = 1 << 16,              /* the decoder's read buffer */
-  TAG_RAW = 0x00, TAG_FILE = 0x01, TAG_END = 0xFF
+  TAG_RAW = 0x00, TAG_FILE = 0x01, TAG_RAWL = 0x02, TAG_END = 0xFF
 };
 static const uint8_t MAGIC[5] = {'P', 'M', 'P', 'F', 1};
 
@@ -224,9 +227,10 @@ static void put_num(out_t *o, uint64_t v) {
   do { b[k] = (uint8_t)(v & 0x7F); v >>= 7; if (v) b[k] |= 0x80; k++; } while (v);
   put(o, b, (size_t)k);
 }
+/* up to RAW_RUN bytes as 00, as 0.6 wrote them; more as 02 */
 static void put_raw(out_t *o, const uint8_t *b, size_t n) {
   if (!n) return;
-  uint8_t t = TAG_RAW;
+  uint8_t t = n <= RAW_RUN ? TAG_RAW : TAG_RAWL;
   put(o, &t, 1); put_num(o, n); put(o, b, n);
 }
 
@@ -236,7 +240,7 @@ static void put_raw(out_t *o, const uint8_t *b, size_t n) {
    AHEAD_BYTES) ahead of the oldest, which is written as soon as it is done,
    with the raw bytes before it; so reading, compressing and writing
    overlap. What is written does not depend on any of this (nor on how the
-   bytes were read): raw bytes go out in records of RAW_RUN bytes counted
+   bytes were read): raw bytes go out in records of RAW_LONG bytes counted
    from the end of the last file written, the rest of a run just before the
    next file. */
 
@@ -281,9 +285,11 @@ static void fill(in_t *s, size_t *x) {
   else s->have += (size_t)got;
 }
 
-/* raw bytes up to `to`: whole RAW_RUN records only, unless `all` */
+/* raw bytes up to `to`: whole RAW_LONG records only, unless `all`. One
+   record for a whole run up to RAW_LONG, so that the next filter in a chain
+   (PJA's: JPEGs in a PDF) finds every file in it uncut */
 static void raw_upto(in_t *s, out_t *o, size_t to, int all) {
-  while (to - s->rs >= RAW_RUN) { put_raw(o, s->buf + s->rs, RAW_RUN); s->rs += RAW_RUN; }
+  while (to - s->rs >= RAW_LONG) { put_raw(o, s->buf + s->rs, RAW_LONG); s->rs += RAW_LONG; }
   if (all) { put_raw(o, s->buf + s->rs, to - s->rs); s->rs = to; }
 }
 
@@ -521,8 +527,8 @@ int pmpafilter_decode(pmpa_read_fn read, void *read_ctx, pmpa_write_fn write, vo
     }
     if (bad || o.err) break;
     item_t *it = &q.items[(q.first + q.n) % q.max];
-    if (t == TAG_RAW) {
-      if (!rd_num(&r, &n) || !n || n > RAW_RUN) break;
+    if (t == TAG_RAW || t == TAG_RAWL) {
+      if (!rd_num(&r, &n) || !n || n > (t == TAG_RAW ? RAW_RUN : RAW_LONG)) break;
       uint8_t *b = H.alloc((size_t)n);
       if (!b) { res = PMPA_E_MEMORY; break; }
       it->file = 0; it->job.in = b; it->job.size = (size_t)n; it->job.out = 0;
@@ -541,9 +547,9 @@ int pmpafilter_decode(pmpa_read_fn read, void *read_ctx, pmpa_write_fn write, vo
       it->job.threads = threads / q.files; if (it->job.threads < 1) it->job.threads = 1;
       H.pool_submit(q.pool, &it->job);
     } else {
-      /* 02 to FE: a record of a later PMPA; anything else (the end of the
+      /* 03 to FE: a record of a later PMPA; anything else (the end of the
          input) a data error */
-      if (t >= 0x02 && t < TAG_END) res = PMPA_E_VERSION;
+      if (t > TAG_RAWL && t < TAG_END) res = PMPA_E_VERSION;
       break;
     }
   }

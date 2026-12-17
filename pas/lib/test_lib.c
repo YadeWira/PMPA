@@ -106,12 +106,12 @@ static void versions(const unsigned char *pmpa, size_t pn) {
   check(filter_result(f1end, sizeof f1end) == PMPA_OK, "filter version 1, empty", "");
   check(filter_result(f1cut, sizeof f1cut) == PMPA_E_DATA, "filter version 1 cut short: PMPA_E_DATA", "");
   bad = 0;
-  for (int t = 0x02; t < 0xFF; t++) {
+  for (int t = 0x03; t < 0xFF; t++) {
     /* a raw record first, then the unknown one */
     unsigned char s1[] = {'P', 'M', 'P', 'F', 1, 0x00, 0x01, 'x', (unsigned char)t, 0x01, 0x01, 0xFF};
     bad += filter_result(s1, sizeof s1) != PMPA_E_VERSION;
   }
-  check(bad == 0, "filter records 02 to FE: PMPA_E_VERSION", "");
+  check(bad == 0, "filter records 03 to FE: PMPA_E_VERSION", "");
   bad = 0;
   for (int v = 11; v < 256; v++) {
     /* a run of 100 bytes whose codec stream (10 bytes) is version v */
@@ -120,6 +120,42 @@ static void versions(const unsigned char *pmpa, size_t pn) {
   }
   check(bad == 0, "a filter record whose codec stream is version 11 to 255: PMPA_E_VERSION", "");
   printf("what a newer PMPA wrote: PMPA_E_VERSION (.pmpa, codec stream, filter version and records)\n");
+}
+
+/* raw bytes longer than 256 KiB go out in one record 02 of up to 64 MiB,
+   so that the next filter of a chain gets them uncut; up to 256 KiB, in a
+   record 00 as 0.6 wrote them */
+static void long_raw(void) {
+  size_t n = (64u << 20) + 300000;
+  unsigned char *d = malloc(n);
+  uint32_t x = 12345;
+  for (size_t k = 0; k < n; k++) { x = x * 1103515245u + 12345u; d[k] = (unsigned char)((x >> 16) & 0x7F); }
+  src_t in = {d, n, 0, 1 << 20};
+  dst_t e = {0}, b = {0};
+  int r = pmpa_filter_encode(rd, &in, wr, &e, 1);
+  /* "PMPF" 01, 02, 64 MiB as LEB128 (80 80 80 20), the bytes; then 02 300000 */
+  static const unsigned char head[] = {'P', 'M', 'P', 'F', 1, 0x02, 0x80, 0x80, 0x80, 0x20};
+  size_t second = sizeof head + (64u << 20);
+  check(r == PMPA_OK && e.n > second + 1 && memcmp(e.d, head, sizeof head) == 0 && e.d[second] == 0x02,
+        "filter: 64 MiB and 300000 raw bytes in two records 02", "");
+  src_t in2 = {e.d, e.n, 0, 4096};
+  r = pmpa_filter_decode(rd, &in2, wr, &b, 1);
+  check(r == PMPA_OK && b.n == n && memcmp(b.d, d, n) == 0, "filter: records 02 back", "");
+  free(e.d); free(b.d);
+  /* 1000 raw bytes: a record 00, as 0.6 */
+  src_t in3 = {d, 1000, 0, 1 << 20};
+  dst_t e3 = {0};
+  r = pmpa_filter_encode(rd, &in3, wr, &e3, 1);
+  check(r == PMPA_OK && e3.n == 5 + 1 + 2 + 1000 + 1 && e3.d[5] == 0x00, "filter: 1000 raw bytes in a record 00", "");
+  free(e3.d);
+  free(d);
+  static const unsigned char ok02[] = {'P', 'M', 'P', 'F', 1, 0x02, 0x01, 'x', 0xFF},
+    big02[] = {'P', 'M', 'P', 'F', 1, 0x02, 0x81, 0x80, 0x80, 0x20, 'x', 0xFF},
+    zero02[] = {'P', 'M', 'P', 'F', 1, 0x02, 0x00, 0xFF};
+  check(filter_result(ok02, sizeof ok02) == PMPA_OK, "filter record 02 of 1 byte", "");
+  check(filter_result(big02, sizeof big02) == PMPA_E_DATA, "filter record 02 past 64 MiB: PMPA_E_DATA", "");
+  check(filter_result(zero02, sizeof zero02) == PMPA_E_DATA, "filter record 02 of 0 bytes: PMPA_E_DATA", "");
+  printf("raw bytes past 256 KiB: records 02 of up to 64 MiB\n");
 }
 
 /* ---------- threads ---------- */
@@ -193,6 +229,7 @@ int main(int argc, char **argv) {
     check(r == PMPA_OK || r == PMPA_E_NOT_TAKEN, "compress", argv[a]);
     if (r == PMPA_OK && !versioned && pn > 40 && !(((unsigned char *)p)[5] & 1)) {
       versions(p, pn);
+      long_raw();
       versioned = 1;
     }
     if (r == PMPA_OK) {
