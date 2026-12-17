@@ -2575,4 +2575,12 @@ begin
   end;
 end;
 
+initialization
+  { FreePascal's heap is one per thread, and gives a thread's free blocks
+    back to the OS once it keeps 4: a band's thread that allocates and frees
+    small blocks granule after granule then mapped them again and again.
+    The Layer III set on 8 threads: 1.3 million page faults and 17.3 s to
+    compress, 8.0 s to extract; keeping 16, 8.0 s and 3.8 s, with the same
+    peak memory. }
+  if MaxKeptOSChunks < 16 then MaxKeptOSChunks := 16;
 end.

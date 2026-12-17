@@ -136,7 +136,8 @@ static void train(const int32_t *x, int32_t *w, int n, int32_t err)
     int i;
     for (i = 0; i < n; i++) {
         int32_t wi = w[i] + ((x[i] * err) >> 14);
-        if (wi > W_MAX) wi = W_MAX; else if (wi < -W_MAX) wi = -W_MAX;
+        wi = wi > W_MAX ? W_MAX : wi;              /* as selects, not branches */
+        wi = wi < -W_MAX ? -W_MAX : wi;
         w[i] = wi;
     }
 }
@@ -145,7 +146,7 @@ static void counter_update(counter_t *c, int bit, int limit)
 {
     int32_t target = bit ? 65535 : 0;
     c->p = (uint16_t)(c->p + ((int32_t)(target - c->p) * T.recip[c->n] >> 10));
-    if (c->n < limit) c->n++;
+    c->n += c->n < limit;                          /* no branch: young counters mispredicted it */
 }
 
 /* pmpaarith's TAdaptiveBit.Update */
@@ -169,7 +170,16 @@ static uint32_t hash2(uint32_t a, uint32_t b)
 static uint32_t hash3(uint32_t a, uint32_t b, uint32_t c) { return hash2(hash2(a, b), c); }
 static uint32_t hash4(uint32_t a, uint32_t b, uint32_t c, uint32_t d) { return hash2(hash2(hash2(a, b), c), d); }
 
-static int bitlen(int32_t v) { int r = 0; while (v > 0) { r++; v >>= 1; } return r; }
+/* the bits of v (0 for v <= 0); by clz where there is one: a loop's exit
+   was among the most mispredicted branches */
+static int bitlen(int32_t v)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    return v > 0 ? 32 - __builtin_clz((uint32_t)v) : 0;
+#else
+    int r = 0; while (v > 0) { r++; v >>= 1; } return r;
+#endif
+}
 
 /* ---------- a granule's values ---------- */
 

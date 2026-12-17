@@ -289,6 +289,11 @@ static int g_one(gran_t *g, int bit, counter_t *c, int lim)
 
 /* n counters mixed by w (n + 1 weights) and, if not NULL, w2 (the two
    averaged), then the APM apm (33) if not NULL */
+/* inlined into each caller, so that each n is a constant and its loops
+   unroll (the signs: 8) */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((always_inline)) inline
+#endif
 static int g_mix3(gran_t *g, int bit, counter_t **c, int n, int32_t *w, int32_t *w2, int32_t *w3, int32_t *apm)
 {
     int32_t x[12], pr, pr1 = 0, pr2 = 0, pr3 = 0, d1, d2, d3 = 0, st, wt, idx = 0, pa, p, r, i;
