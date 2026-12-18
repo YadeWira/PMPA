@@ -162,21 +162,33 @@ begin
   Result := Result xor (Result shr 13);
 end;
 
+{ Hash3 and Hash4: Hash2 of Hash2 written out, one call in place of three }
 function Hash3(a, b, c: Cardinal): Cardinal;
+var h: Cardinal;
 begin
-  Result := Hash2(Hash2(a, b), c);
+  h := (a * $9E3779B1) xor (b * $85EBCA77);
+  h := h xor (h shr 15); h := h * $C2B2AE3D; h := h xor (h shr 13);
+  h := (h * $9E3779B1) xor (c * $85EBCA77);
+  h := h xor (h shr 15); h := h * $C2B2AE3D;
+  Result := h xor (h shr 13);
 end;
 
 function Hash4(a, b, c, d: Cardinal): Cardinal;
+var h: Cardinal;
 begin
-  Result := Hash2(Hash2(Hash2(a, b), c), d);
+  h := (a * $9E3779B1) xor (b * $85EBCA77);
+  h := h xor (h shr 15); h := h * $C2B2AE3D; h := h xor (h shr 13);
+  h := (h * $9E3779B1) xor (c * $85EBCA77);
+  h := h xor (h shr 15); h := h * $C2B2AE3D; h := h xor (h shr 13);
+  h := (h * $9E3779B1) xor (d * $85EBCA77);
+  h := h xor (h shr 15); h := h * $C2B2AE3D;
+  Result := h xor (h shr 13);
 end;
 {$pop}
 
 function BitLen(v: Integer): Integer;
 begin
-  Result := 0;
-  while v > 0 do begin Inc(Result); v := v shr 1; end;
+  if v > 0 then Result := BsrDWord(Cardinal(v)) + 1 else Result := 0;
 end;
 
 { ---------- counters ---------- }

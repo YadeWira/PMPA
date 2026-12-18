@@ -448,20 +448,24 @@ typedef struct {
     int32_t *apm, *apm2;
 } lbase_t;
 
-static void g_base(g10_t *m, const lctx_t *x, lbase_t *b)
+/* lite (version 11): only the counters g_dec11 reads; the contexts of the
+   others (g1, ah, oq, kpos, n1, de) are not even worked out */
+static void g_base(g10_t *m, const lctx_t *x, lbase_t *b, int lite)
 {
     b->c[0] = m->c.c0[x->cls][x->pq][x->nq];
-    b->c[1] = m->c.c1[x->pq][x->oq][x->n1c];
-    b->c[2] = m->c.c2[x->cls][x->kpos][x->n1t];
-    b->c[3] = m->c.c3[x->g1][x->ah][x->nq];
+    if (!lite) {
+        b->c[1] = m->c.c1[x->pq][x->oq][x->n1c];
+        b->c[2] = m->c.c2[x->cls][x->kpos][x->n1t];
+        b->c[3] = m->c.c3[x->g1][x->ah][x->nq];
+        b->c[6] = m->c.c6[x->pq][x->n1][x->oq > 2 ? 2 : x->oq];
+        b->c[11] = m->c.c11[x->de][x->pq];
+    }
     b->c[4] = m->c.c4[x->ratio][x->pq][x->zr];
     b->c[5] = m->c.c5[x->dq][x->n1c][x->n2c][x->cls];
-    b->c[6] = m->c.c6[x->pq][x->n1][x->oq > 2 ? 2 : x->oq];
     b->c[7] = m->c.c7[x->cls][x->k];
     b->c[8] = m->c.c8[x->po][x->pq];
     b->c[9] = m->c.c9[x->p2][x->pq];
     b->c[10] = m->c.c10[x->wb][x->wp][x->n1t];
-    b->c[11] = m->c.c11[x->de][x->pq];
     b->c[12] = m->c.c12[x->rs][x->k >> 5];
     b->w1 = m->w[x->pq][0];
     b->w2 = m->w2[x->cls][x->wb][0];
@@ -616,19 +620,22 @@ int32_t pmpac_granule10(gran_t *g)
             pr16 = pr_of(L0);
             x.pq = pq_of(L0, G_PQ - 1);
         }
-        x.g1 = a0 ? (pq_of(pred_lg(LGP43[a0], t), 63) + 1) >> 1 : 0;
-        if (x.g1 > 11) x.g1 = 11;
+        if (!g->lite) {
+            x.g1 = a0 ? (pq_of(pred_lg(LGP43[a0], t), 63) + 1) >> 1 : 0;
+            if (x.g1 > 11) x.g1 = 11;
+            x.oq = ov ? min32(iabs(ov[k]), 4) : 5;
+            x.kpos = k >> 2;
+            x.de = bitlen(k < nz1 ? nz1 - k : nz - k);
+            x.n1 = n1;
+        }
         x.dq = t == 0 ? 0 : t > 0 ? (t > 4 ? 2 : 1) : (t < -4 ? 4 : 3);
         x.nq = nb_bucket(2 * n1 + n2);
-        x.oq = ov ? min32(iabs(ov[k]), 4) : 5;
         x.n1c = min3(n1);
         x.n2c = min3(n2);
         x.n1t = n1 > 2 ? 2 : n1;
-        x.kpos = k >> 2;
-        x.de = bitlen(k < nz1 ? nz1 - k : nz - k);
         x.rs = (g->steps[k] - smin) >> 1;
         if (x.rs > 15) x.rs = 15;
-        x.n1 = n1; x.k = k;
+        x.k = k;
         /* the sums of the 6 lines before and of the granule before's 9 around */
         if (k > 0) wsb += cap15(iabs(v[k - 1]));
         if (k > 6) wsb -= cap15(iabs(v[k - 7]));
@@ -647,13 +654,15 @@ int32_t pmpac_granule10(gran_t *g)
             x.p2 = a2 ? pq_of(pred_lg(LGP43[a2], m->ppst[ch][k] - g->steps[k]), G_PQ - 1) : 0;
         }
 
-        a = k < 575 ? iabs(pv[k + 1]) : 0;
-        if (k < 574 && iabs(pv[k + 2]) > a) a = iabs(pv[k + 2]);
-        x.ah = min3(a);
+        if (!g->lite) {
+            a = k < 575 ? iabs(pv[k + 1]) : 0;
+            if (k < 574 && iabs(pv[k + 2]) > a) a = iabs(pv[k + 2]);
+            x.ah = min3(a);
+        }
         x.ratio = sump == 0 ? (sumx ? 1 : 0)
                 : 2 + (16 * (uint64_t)sumx >= 12 * (uint64_t)sump) + (16 * (uint64_t)sumx >= 20 * (uint64_t)sump);
         x.zr = n1 ? 0 : n2 ? 1 : (k > 2 && v[k - 3]) ? 2 : 3;
-        g_base(m, &x, &lb);
+        g_base(m, &x, &lb, g->lite);
         mag = g->decoding ? 0 : iabs(v[k]);
         L = bitlen(mag);
         if (k >= nz1) {

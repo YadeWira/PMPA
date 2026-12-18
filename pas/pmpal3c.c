@@ -56,12 +56,18 @@ void pmpac_tables(const tables_t *t)
 
 /* ---------- the coder ---------- */
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((always_inline)) inline
+#endif
 static uint32_t split(uint32_t x1, uint32_t x2, int32_t p)
 {
     if (p < 1) p = 1; else if (p > 65535) p = 65535;
     return x1 + (uint32_t)(((uint64_t)(x2 - x1) * (uint32_t)p) >> 16);
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((always_inline)) inline
+#endif
 static void enc_bit(enc_t *e, int bit, int32_t p)
 {
     uint32_t xm = split(e->x1, e->x2, p);
@@ -74,6 +80,9 @@ static void enc_bit(enc_t *e, int bit, int32_t p)
     }
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((always_inline)) inline
+#endif
 static int dec_bit(dec_t *c, int32_t p)
 {
     uint32_t xm = split(c->x1, c->x2, p);

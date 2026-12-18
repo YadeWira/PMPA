@@ -241,9 +241,23 @@ begin
   Result := True;
 end;
 
+{ n more bits of a pair or quad, gathered to be put at once (one Put a
+  pair in place of up to five): the bits are the same }
+procedure Gather(var w: TBitWriter; var acc: Cardinal; var an: Integer; v: Cardinal; n: Integer); inline;
+begin
+  if an + n > 32 then
+  begin
+    w.Put(acc, an);
+    acc := 0; an := 0;
+  end;
+  if n < 32 then v := v and ((Cardinal(1) shl n) - 1);
+  if an = 0 then acc := v else acc := (acc shl n) or v;
+  Inc(an, n);
+end;
+
 function EncodeValues(const v: TGranuleValues; quads: Integer; const gi: TGranuleInfo;
   const hd: TMpegHeader; var w: TBitWriter): Boolean;
-var r1, r2, i, t, e, x, y, ax, ay, size, lin, q, k, a: Integer;
+var r1, r2, i, t, e, x, y, ax, ay, size, lin, q, k, a, an: Integer; acc: Cardinal;
 begin
   Result := False;
   if (gi.bigValues * 2 > 576) or (quads < 0) or (gi.bigValues * 2 + 4 * quads > 576) then Exit;
@@ -277,11 +291,13 @@ begin
       if (ax >= size) or (ay >= size) then Exit;
       e := ax * size + ay;
     end;
-    w.Put(HUFF_CODE[HUFF_OFFSET[t] + e], HUFF_LEN[HUFF_OFFSET[t] + e]);
-    if (lin > 0) and (ax >= 15) then w.Put(Cardinal(ax - 15), lin);
-    if x <> 0 then w.Put(Ord(x < 0), 1);
-    if (lin > 0) and (ay >= 15) then w.Put(Cardinal(ay - 15), lin);
-    if y <> 0 then w.Put(Ord(y < 0), 1);
+    acc := 0; an := 0;
+    Gather(w, acc, an, HUFF_CODE[HUFF_OFFSET[t] + e], HUFF_LEN[HUFF_OFFSET[t] + e]);
+    if (lin > 0) and (ax >= 15) then Gather(w, acc, an, Cardinal(ax - 15), lin);
+    if x <> 0 then Gather(w, acc, an, Ord(x < 0), 1);
+    if (lin > 0) and (ay >= 15) then Gather(w, acc, an, Cardinal(ay - 15), lin);
+    if y <> 0 then Gather(w, acc, an, Ord(y < 0), 1);
+    w.Put(acc, an);
     Inc(i, 2);
   end;
   if gi.count1Table = 0 then q := COUNT1_A else q := COUNT1_B;
@@ -293,9 +309,11 @@ begin
       if Abs(v[i + a]) > 1 then Exit;
       e := e * 2 + Abs(v[i + a]);
     end;
-    w.Put(HUFF_CODE[q + e], HUFF_LEN[q + e]);
+    acc := 0; an := 0;
+    Gather(w, acc, an, HUFF_CODE[q + e], HUFF_LEN[q + e]);
     for a := 0 to 3 do
-      if v[i + a] <> 0 then w.Put(Ord(v[i + a] < 0), 1);
+      if v[i + a] <> 0 then Gather(w, acc, an, Ord(v[i + a] < 0), 1);
+    w.Put(acc, an);
     Inc(i, 4);
   end;
   { what follows the count1 part is zero }
