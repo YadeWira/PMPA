@@ -20,9 +20,9 @@ protects against is damage **after** writing: the disk, the network, a hand.
 
 As in the whole family: what a published release wrote is read by every
 release after it. The formats (this container and the codec's stream) are
-not frozen yet: a later release may write a new stream version, which the
-releases before it refuse cleanly (`FutureVersion`). They freeze in a 0.9.x
-release; `doc/STABILITY.md` has what is fixed and since when.
+frozen since 0.9.0: a new kind of picture or segment comes as a new stream
+version beside the others, which the releases before it refuse cleanly
+(`FutureVersion`); `doc/STABILITY.md` has what is fixed and since when.
 
 ## 1. Layout
 
@@ -76,7 +76,7 @@ compressor, and does not store files it does not understand.
 
 ## 3. Hostile cases
 
-Every row is in `pas/tests/test_format.pas` (219 checks).
+Every row is in `pas/tests/test_format.pas` (259 checks on the repository's samples).
 
 | case | result |
 |---|---|

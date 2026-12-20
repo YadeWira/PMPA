@@ -4,7 +4,7 @@
   and --cpu, which chooses that path. PJA's pjasysinfo, adapted.
 
   The paths: PMPA's mixer (pmpamodel) has plain code and, on x86-64, an
-  SSE4.1 copy; the covers' JPEG model (PJA's, vendor/pja) plain code,
+  SSE4.1 copy; the covers' JPEG model (PJA's, vendor/ppa/vendor/pja) plain code,
   SSE4.1 and an AVX2 copy of version 7's loop (pjav7c.c). Every path gives
   the same bits (selftest checks it); only the speed changes. Which one
   runs is pmpamodel's UseSse41 and PJA's GetSimd/SetSimd, set at start from

@@ -2,7 +2,8 @@
 
 **packMediaPlayer Algorithm**: lossless recompression of **MPEG audio**
 (MP1, MP2 and MP3) files, in FreePascal, with the models' hot loops in C
-and some x86-64 assembly; no libraries. The successor of
+and some x86-64 assembly; no libraries to install (the deflate libraries
+PPA uses for the PNG covers are vendored and built in). The successor of
 [packMP3](https://github.com/YadeWira/packMP3) and
 [packMP2](https://github.com/YadeWira/packMP2): a new codec and format of
 its own (it does not read `.pm3` files), smaller and verified before
@@ -23,9 +24,8 @@ output's name unless it verified: compressing decompresses the result and
 compares it with the input before writing, and extracting checks the size
 and the BLAKE3 hash stored in the `.pmpa`.
 
-What a published release wrote opens in every later release; the formats
-are not frozen yet, and will be in a 0.9.x
-([doc/STABILITY.md](doc/STABILITY.md)).
+What a published release wrote opens in every later release, and since
+0.9.0 the formats are frozen ([doc/STABILITY.md](doc/STABILITY.md)).
 
 PMPA belongs to a family of recompressors that share that rule: the original
 comes back byte for byte, and nothing is written unless it verified.
@@ -222,7 +222,7 @@ history][wRel] and the [FAQ][wFaq]. The codec's full notes are in
 FreePascal 3.2 and a C compiler (gcc or clang):
 
 ```sh
-pas/build_c.sh build/c                       # the C part (PMPA's and the vendored PJA's)
+pas/build_c.sh build/c                       # the C part (PMPA's, the vendored PPA's and PJA's)
 fpc -O3 -dPMPA_FAST -dPPA_FAST -dPJA_FAST -Fupas -Fipas -Fuvendor/ppa/pas -Fivendor/ppa/pas -Fuvendor/ppa/vendor/pja/pas -Fivendor/ppa/vendor/pja/pas \
     -Fobuild/c -FUbuild -opmpa pas/pmpacli.pas   # the command
 ./run_tests.sh                               # every test

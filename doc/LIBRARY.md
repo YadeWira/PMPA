@@ -9,16 +9,17 @@
 - a **codec plugin for 7-Zip and 7-Zip-zstd**, the method `PMPA`, which is
   that filter.
 
-PMPA's formats are not frozen before a 0.9.x (`FORMAT.md`,
-`STABILITY.md`): what a published release wrote is read by every later
-one, but a `.pmpa`, a filter stream or a 7-Zip archive a later release
-wrote may not open in an earlier one, which then says so
+PMPA's formats are frozen since 0.9.0 (`FORMAT.md`, `STABILITY.md`):
+what a published release wrote is read by every later one, but a `.pmpa`,
+a filter stream or a 7-Zip archive a later release wrote with a new stream
+version may not open in an earlier one, which then says so
 (`PMPA_E_VERSION`, 7-Zip's "Unsupported Method").
 
 It is built from `pas/lib/`: `pmpalib.pas` (the library, its exports and
 PMPA's codec), `pmpafilter.c` (the filter), `pmpa7z.c` (7-Zip's
 interfaces), plus PMPA's C part (`pas/build_c.sh`, which builds the
-vendored PJA's for the covers too):
+vendored PPA's and PJA's for the covers too, with the deflate libraries
+PPA brings):
 
 ```sh
 pas/lib/build.sh build/lib                                   # Linux: pmpa.so
@@ -92,7 +93,7 @@ once, and no exception leaves the library: errors are return codes.
 
 | function | does |
 |---|---|
-| `pmpa_version()` | `"pmpa 0.5.0"` |
+| `pmpa_version()` | `"pmpa 0.9.0"` (`pmpa ` and the release) |
 | `pmpa_compress(in, size, &out, &out_size, threads)` | an MPEG audio file → a `.pmpa` (the command's format: size and BLAKE3 hash inside; no extension kept); `PMPA_E_NOT_TAKEN` for a file PMPA does not take or does not make smaller |
 | `pmpa_decompress(in, size, &out, &out_size, max_size, threads)` | a `.pmpa` → the original, checked against its size and hash; `PMPA_E_VERSION` for one a newer PMPA wrote |
 | `pmpa_filter_encode(read, ctx, write, ctx, threads)` | the filter: every byte read → its stream, written |
@@ -106,7 +107,7 @@ limit), `PMPA_E_READ` (4) and `PMPA_E_WRITE` (5: the filter's callbacks),
 newer PMPA, a `.pmpa` format version, a codec stream version, a filter
 version or record this release does not know. Those bytes can also be
 damaged, and nothing tells the two apart there: damage that makes a codec
-stream's first byte 10 to 255 gives `PMPA_E_VERSION` as well; damage
+stream's first byte 13 to 255 (past this release's version) gives `PMPA_E_VERSION` as well; damage
 anywhere else gives `PMPA_E_DATA`. More codes may come; a caller treats one
 it does not know as an error.
 
@@ -114,9 +115,11 @@ it does not know as an error.
 original's size (0: the library's own cap, 2^31).
 
 The settings the `pmpa` command reads from the environment (`PMPA_NOC`,
-`PMPA_NOASM`, `PJA_NOASM`, `PJA_NOAVX2`) are put back when the library
-loads: the C loops on, the best SIMD path the processor has. A host's
-environment changes nothing (the streams are the same on every path; CI
+`PMPA_NOASM`, `PJA_NOASM`, `PJA_NOAVX2`, and the vendored PPA's `PPA_NOC`)
+are put back when the library loads: the C loops on, the best SIMD path
+the processor has (PPA's `PPA_NOSSE41` has no setter, and changes only the
+speed). PPA's test settings, which would change its streams, are put back
+by the command and the library alike. A host's environment changes nothing (the streams are the same on every path; CI
 runs the test with them set).
 
 `pas/lib/test_lib.c` is the test, and an example: each file through
@@ -126,7 +129,7 @@ bytes), all the files in one stream with bytes and false frame headers
 between them through the filter, read 1 byte to 1 MiB at a time (the same
 stream every time, and on one thread), damaged and cut filter streams, and
 what a newer PMPA would write (a `.pmpa` of format version 2, codec
-streams of versions 10 to 255, `PMPF` 02, records 03 to FE, a run record of
+streams of versions 13 to 255, `PMPF` 02, records 03 to FE, a run record of
 a later codec stream): `PMPA_E_VERSION` every time; 64 MiB and 300,000 raw
 bytes in two records 02 and back, records 02 of 0 bytes or past 64 MiB
 refused. 255 checks on the repository's samples.

@@ -23,7 +23,7 @@ PJA's `doc/CLI.md`); what is PMPA's own is said where it differs.
 | `-th N`, `--threads=N` | threads; by default the processors, up to 8. They go to files first, several at once, the largest first, and a file also takes for its bands (2 MiB each, stream version 7 on) as many of the free ones as its share of the bytes not yet started is of N, so that the last files take what the others left. A file of one band takes two threads when it can: its stream is decoded and checked on the second while it is encoded. The `.pmpa` is the same whatever the threads. Each file's lines still come out in the order of the inputs |
 | `--max-output=SIZE` | `x`: refuse a declared original above SIZE (`256M` by default, `K`/`M`/`G`, `0` = no limit) |
 | `--keep-corrupt` | `x`: an output that does not verify stays as `NAME.corrupt` (`pmpa.corrupt` beside it if that name would be too long): one whose hash does not match, and since 0.3.1 one whose size is not the one the `.pmpa` declares (what the stream gives, within `--max-output`) |
-| `--no-verify` | `a`: do not decompress the stream to check it before writing. On one thread about 1.8 times as fast on a 17 KB MP3 (with two threads or more a file of one band is checked on the second while it is encoded, which costs less); a codec bug would then only show when extracting, where the hash catches it. The covers' JPEGs are still checked by PJA, and the `.pmpa` is the same byte for byte |
+| `--no-verify` | `a`: do not decompress the stream to check it before writing. On one thread about 1.8 times as fast on a 17 KB MP3 (with two threads or more a file of one band is checked on the second while it is encoded, which costs less); a codec bug would then only show when extracting, where the hash catches it. The covers' JPEGs and PNGs are still checked by PJA and PPA, and the `.pmpa` is the same byte for byte |
 | `--no-sync` | `a`, `x`, `report`, `bench`: do not wait for each output to reach the disk before it takes its name. A few percent faster on a real disk (none on tmpfs), but after a power cut an output may be empty or missing ([below](#interrupted-runs)). `bench` then measures its write without the flush |
 | `--clean-temps` | `a`, `x`: delete the temporaries an interrupted run left in the directories this run writes to: only PMPA's (`.pmpa-tmp-PID-N`, and the `NAME.pmpa-tmpN` of 0.2.0 and earlier), only regular files, only older than an hour, and never one whose process is still running ([below](#interrupted-runs)) |
 | `-n`, `--dry-run` | do everything but write: an output that exists, or that two inputs share, or (`x`) a `.pmpa` whose size or hash does not match, fails as it would for real |
@@ -82,7 +82,8 @@ that cannot be read gives exit 1. Each format has a provider
   counted), the frames and their bytes, the length in seconds; the tags
   (ID3v2 with its version and unsynchronisation, ID3v1, APE, Lyrics3),
   each with its place and length, and in each ID3v2 tag the JPEG pictures
-  PMPA takes through PJA (place, length, how their bytes are kept); the
+  PMPA takes through PJA and the PNG ones it takes through PPA (place,
+  length, how their bytes are kept); the
   bytes that are neither frames nor tags (a container's headers, junk); the
   container when the file starts as one PMPA knows (RIFF WAVE, MP4,
   MPEG program stream).
@@ -90,7 +91,7 @@ that cannot be read gives exit 1. Each format has a provider
 Then `pmpa: ...`: for a `.pmpa`, whether it extracts and verifies (one that
 declares an original larger than `--max-output` is not decoded, as `x`
 refuses it); for anything else, `a`'s dry run with the verification: `takes
-it: stream version 8, 17135 B -> 12571 B (73.36%)`, `takes it: stored as is
+it: stream version 12, 17135 B -> 12571 B (73.36%)`, `takes it: stored as is
 (the stream would not be smaller), ...`, or `refuses it: NotMpeg(no MPEG
 audio frames)`. Exit 1 only for a file that cannot be read. `--json` gives
 the same tree.
@@ -140,35 +141,37 @@ temporary folder and is deleted: nothing is written beside the inputs. A
 
 ### `pmpa selftest`
 
-The binary carries seven small samples (`pas/pmpaselftest.inc`, written by
+The binary carries ten small samples (`pas/pmpaselftest.inc`, written by
 `pas/tests/gen_selftest.pas` from `tests/`): the start of a Layer I, a
 Layer II and a Layer III file with CRCs, an MP3 whose ID3v2 tag holds a JPEG
-that goes through PJA, the Layer III one again as stream version 7, the
-stream 0.1.0 wrote, and the cover one as the version 8 `.pmpa` 0.3.x wrote
-(`pas/tests/selftest_v8.pmpa`) and as the version 9 one 0.5.2 wrote
-(`pas/tests/selftest_v9.pmpa`); and the `.pmpa` each one has to give. On every SIMD
+that goes through PJA and one whose tag holds a PNG that goes through PPA,
+the Layer III one again as stream version 7, the stream 0.1.0 wrote, and
+the JPEG cover one as the very `.pmpa` 0.3.x (version 8), 0.5.2 (version
+9), 0.7.0 (version 10) and 0.8.2 (version 11) wrote
+(`pas/tests/selftest_v8.pmpa` to `selftest_v11.pmpa`); and the `.pmpa` each
+one has to give. On every SIMD
 path the processor has, with one thread and with two (two decode the
 stream while it is encoded), each is compressed, compared byte for byte
 with its expected `.pmpa` (whose BLAKE3-128 it prints), and extracted back;
-the version 7, 8 and 9 ones are only extracted. `--cpu=PATH` checks that path alone.
+the version 7 to 11 ones are only extracted. `--cpu=PATH` checks that path alone.
 Exit 0 only if every check passed. CI runs it on every platform, and
 `run_tests.sh` checks that the include is the codec's current output.
 
 ### `pmpa --version`
 
 ```
-pmpa 0.4.0
+pmpa 0.9.0
 commit: 0000000
-built: 2026/11/11
+built: 2026/12/19
 fpc: 3.2.2
-c_compiler: gcc 14.2.0
+c_compiler: clang 19.1.7
 target: x86_64-linux
-system: Linux 6.12.115+deb13.1-amd64 x86_64
+system: Linux 6.12.122+deb13-amd64 x86_64
 cpu: Intel(R) Xeon(R) CPU E5-2697A v4 @ 2.60GHz
 cpu_features: sse2 sse4.1 avx2
 cpu_path: avx2
 cpu_paths_supported: plain sse41 avx2
-stream_version: 10
+stream_version: 12
 c_loops: on (Layer III values, Layer I and II samples)
 covers_c_simd_copies: sse41 avx2
 processors: 64
@@ -182,7 +185,7 @@ tag's commit); a build without it says `commit:` and nothing.
 ### `--cpu=PATH`
 
 PMPA's mixer (`pas/pmpamodel.pas`) has plain code and, on x86-64, an
-SSE4.1 copy; the covers' JPEG model (PJA's, `vendor/pja`) plain code,
+SSE4.1 copy; the covers' JPEG model (PJA's, `vendor/ppa/vendor/pja`) plain code,
 SSE4.1 and, for its version 7 loop in C, an AVX2 copy. The path is chosen
 at start from cpuid (`PMPA_NOASM=1`, `PJA_NOASM=1` and `PJA_NOAVX2=1` turn
 the copies off); `--cpu` chooses it instead, to compare speeds or to rule a
@@ -204,7 +207,7 @@ pmpa: 1 file(s), 16.7 KB -> 12.3 KB, 69.96 ms, 1 thread(s), 0.23 MB/s
 
 The stages: `read` the input; `parse` the scan of its frames and tags and
 the bands' plan (`a`); `encode` the model (the covers through PJA
-included); `verify` decoding the stream to compare it with the input (with
+and PPA included); `verify` decoding the stream to compare it with the input (with
 two threads or more, a file of one band is decoded on the second thread
 while it is encoded, and that time is `encode`'s); `decode` (`x`, `t`);
 `hash` BLAKE3; `write` the output, verified, flushed to the disk (unless
@@ -231,7 +234,7 @@ the original's bytes, `pmpa_size` the `.pmpa`'s.
 | `x` | `output`, `original_size`, `pmpa_size` |
 | `t` | `original_size`, `pmpa_size` |
 | `list` | `original_size`, `pmpa_size`, `ratio_percent`, `stored`, `extension`, `blake3_128` |
-| `info` | the tree the text shows: `format`, `size`, and the format's own (MPEG audio: `streams`, `frames`, `seconds`, `tags`, `jpeg_pictures`, `png_pictures`, `other_bytes`, `metadata_bytes`...; `.pmpa`: `container`, `stream` with `version` a number and `bands`); then `pmpa`: `command` (`a` or `x`), `ok`, `summary` (the line of the text), and for `a`: `takes`, `stream` (in words), `stream_version` (a number; 0 for stored as is), `pmpa_size`, `ratio_percent`, or `error`; for `x`: `original_size` or `error` |
+| `info` | the tree the text shows: `format`, `size`, and the format's own (MPEG audio: `streams`, `frames`, `seconds`, `tags`, `jpeg_pictures`, `png_pictures`, `other_bytes`, `metadata_bytes`...; `.pmpa`: `container`, `stream` with `version` a number and `bands`); then `pmpa`: `command` (`a` or `x`), `ok`, `summary` (the line of the text), and for `a`: `estimated` (false above 64 MB in a report, with no dry run), `takes`, `stream` (in words), `stream_version` (a number; 0 for stored as is), `pmpa_size`, `ratio_percent`, or `error`; for `x`: `original_size` or `error` |
 | `--stats` (`a`, `x`, `t`) | `stats`: each stage's `NAME_ms`, `total_ms`, `threads`, `bands` |
 
 The summary: `command`, `files`, `failed`, `bugs`, `bytes_in`, `bytes_out`,
@@ -352,7 +355,7 @@ that the family's commands behave the same.
 - **A write the system refuses is reported in its own words**, with the
   error number: `could not write it: Not a directory (Io(20))`.
 
-Tested by `pas/tests/cli.sh` (114 cells: round trips, existing outputs,
+Tested by `pas/tests/cli.sh` (120 cells: round trips, existing outputs,
 links, damage, `--keep-corrupt`, `--max-output`, threads, every usage error;
 the signals and the disk flushes, held at their `fsync` with `strace`;
 leftovers and `--clean-temps`; `--no-verify`; `t`, `info`, `report` and

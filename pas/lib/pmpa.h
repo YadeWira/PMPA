@@ -1,7 +1,8 @@
 /* libpmpa: PMPA as a library, for archivers and other programs.
 
    PMPA recompresses MPEG audio files losslessly (MP1, MP2, MP3, with their
-   tags; the JPEG covers of ID3v2 tags through PJA): the original comes back
+   tags; the JPEG covers of ID3v2 tags through PJA, the PNG ones through
+   PPA): the original comes back
    byte for byte. The library is one shared object (pmpa.so, pmpa.dll,
    pmpa.dylib) with a C interface, shaped as PJA's libpja (pja.h) and PPA's
    libppa (ppa.h); every function may be called from several threads at
@@ -27,10 +28,10 @@
    Every buffer the library returns is freed with pmpa_free(), never with
    free().
 
-   PMPA's formats are not frozen before a 0.9.x (doc/STABILITY.md): what a
+   PMPA's formats are frozen since 0.9.0 (doc/STABILITY.md): what a
    published release wrote is read by every later one; a .pmpa or a filter
-   stream a later release wrote may not open in an earlier one, which says
-   so with PMPA_E_VERSION. */
+   stream a later release wrote with a new stream version may not open in
+   an earlier one, which says so with PMPA_E_VERSION. */
 #ifndef PMPA_H
 #define PMPA_H
 
@@ -64,7 +65,7 @@ enum {
 /* Error codes may be added; a caller treats one it does not know as an
    error, as it treats PMPA_E_DATA. */
 
-/* "pmpa 0.5.0" */
+/* "pmpa 0.9.0": "pmpa " and the release */
 const char *PMPA_CALL pmpa_version(void);
 
 /* An MPEG audio file -> a .pmpa. threads: how many at once (1 to 64;

@@ -2,7 +2,7 @@
 
   Stream (doc/CODEC.md):
 
-      version     1 B      1 or 2 (both are read)
+      version     1 B      1 to 12 (every one is read; doc/CODEC.md has each)
       length      varint   the original's length
       segments    arithmetic-coded, to the end
 
@@ -52,7 +52,7 @@ uses SysUtils, pmpampeg, pmpal3, pmpahuff, pmpal12;
 
 const
   STREAM_VERSION = 12;
-  PMPA_VERSION = '0.8.2';
+  PMPA_VERSION = '0.9.0';
 
 type
   TEncodeStatus = (
@@ -2600,4 +2600,9 @@ initialization
     compress, 8.0 s to extract; keeping 16, 8.0 s and 3.8 s, with the same
     peak memory. }
   if MaxKeptOSChunks < 16 then MaxKeptOSChunks := 16;
+  { the vendored PPA reads settings for its own tests from the environment
+    (PPA_TEST_MODEL, PPA_TEST_BAND_BYTES, PPA_TEST_BANDS_REVERSE), some of
+    which change the streams it writes: PMPA's PNG covers must not depend
+    on them (ppacodec's initialization has run: this unit uses it) }
+  ppacodec.ResetTestSettings;
 end.

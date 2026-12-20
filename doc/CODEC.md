@@ -429,8 +429,8 @@ odds, being compressed already); then the bytes after the last one. A
 picture PJA does not take, or does not make smaller, stays bytes, as
 everything else in the tag does (PNG and other pictures, text, padding).
 
-PNG covers wait for a release of PPA with a stream that no longer changes
-(its author's advice: until then they are bytes).
+PNG covers waited for a release of PPA with a stream that no longer
+changes (its author's advice): version 12 has them, below.
 
 What covers are, measured on 01/11/2026: the local corpus has none. Of
 300 MP3 files taken from archive.org (an original file of each of 300

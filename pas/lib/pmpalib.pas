@@ -15,16 +15,19 @@
 
   No exception leaves the library: every export catches them and returns
   an error code. The settings the command takes from the environment
-  (PMPA_NOC, PMPA_NOASM, PJA_NOASM, PJA_NOAVX2) are put back to their
-  defaults when the library loads: a host's environment must not change
-  anything (the streams are the same either way, only the speed). }
+  (PMPA_NOC, PMPA_NOASM, PJA_NOASM, PJA_NOAVX2, and the vendored PPA's
+  PPA_NOC) are put back to their defaults when the library loads: a host's
+  environment must not change anything (the streams are the same either
+  way, only the speed). PPA's PPA_NOSSE41 has no setter to put it back: it
+  too changes only the speed. PPA's test settings, which would change its
+  streams, pmpacodec puts back for the command and the library alike. }
 library pmpa;
 
 {$mode objfpc}{$H+}
 
 uses
   {$ifdef unix}cthreads,{$endif}{$ifdef windows}pjaheap,{$endif}
-  Classes, SysUtils, pmpablake3, pmpacpu, pmpaformat, pmpacodec, pmpapack, pmpac, pmpasysinfo, pmpastage, pjamodel;
+  Classes, SysUtils, pmpablake3, pmpacpu, pmpaformat, pmpacodec, pmpapack, pmpac, pmpasysinfo, pmpastage, pjamodel, ppasysinfo;
 
 {$L pmpafilter.o}
 {$L pmpa7z.o}
@@ -460,6 +463,7 @@ begin
   if CpuPathSupported(cpAvx2) then SetCpuPath(cpAvx2)
   else if CpuPathSupported(cpSse41) then SetCpuPath(cpSse41)
   else SetCpuPath(cpPlain);
+  ppasysinfo.SetCodePath(ppasysinfo.cpC);
   StagesOn := False;
   host.alloc := @HostAlloc;
   host.release := @HostRelease;
