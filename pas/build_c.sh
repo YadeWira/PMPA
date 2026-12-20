@@ -36,6 +36,15 @@ esac
 case "$CC $*" in
   *-m32*) FLAGS="$FLAGS -fno-pic" ;;
 esac
+# x86-64 Windows with clang: an object reaches another one's data through a
+# .refptr entry in a COMDAT section, which FreePascal's internal linker
+# drops as unused and then fails on (internal error 200603061; PPA's
+# zlib-ng shares data between its objects). PPA's build_c.sh gives gcc
+# -mcmodel=small for it; clang needs -fno-auto-import. Only how symbols are
+# reached changes: the same streams.
+if $CC --version 2>/dev/null | grep -qi clang; then
+  case "$TARGET" in x86_64-*mingw*|x86_64-*windows*) set -- "$@" -fno-auto-import ;; esac
+fi
 mkdir -p "$OUT"
 # shellcheck disable=SC2086
 $CC $FLAGS "$@" -c "$HERE/pmpal3c.c" -o "$OUT/pmpal3c.o"
