@@ -97,10 +97,17 @@ jobs:
           cp build/rel/pmpa$EXE README.md LICENSE NOTICE doc/CLI.md "$D/"
           # libpmpa: the C library and 7-Zip / 7-Zip-zstd plugin
           cp build/rel/lib/$LIB pas/lib/pmpa.h doc/LIBRARY.md LICENSE NOTICE "$LIBP/"
-          # PJA's codec is inside (the covers): its license and notices
+          # PPA's and PJA's codecs are inside (the covers' PNGs and JPEGs):
+          # their licenses and notices, and those of the deflate libraries
+          # PPA brings (zlib-ng's license is in PPA's NOTICE)
           for d in "$D" "$LIBP"; do
-            cp vendor/pja/LICENSE "$d/LICENSE-PJA"
-            cp vendor/pja/NOTICE "$d/NOTICE-PJA"
+            cp vendor/ppa/LICENSE "$d/LICENSE-PPA"
+            cp vendor/ppa/NOTICE "$d/NOTICE-PPA"
+            cp vendor/ppa/vendor/pja/LICENSE "$d/LICENSE-PJA"
+            cp vendor/ppa/vendor/pja/NOTICE "$d/NOTICE-PJA"
+            cp vendor/ppa/vendor/libdeflate/COPYING "$d/LICENSE-libdeflate"
+            cp vendor/ppa/vendor/zopfli/COPYING "$d/LICENSE-zopfli"
+            cp vendor/ppa/vendor/zlib-ng/LICENSE.md "$d/LICENSE-zlib-ng"
           done
           for d in "$D" "$LIBP"; do
             case $P in

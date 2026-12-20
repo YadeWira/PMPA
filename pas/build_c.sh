@@ -1,6 +1,6 @@
 #!/bin/sh
 # The C part of PMPA (pmpal3c.c: the models' hot loops) and of the vendored
-# PJA (vendor/pja: the album covers' JPEGs) as objects for FreePascal to
+# PPA and PJA (vendor/ppa: the album covers) as objects for FreePascal to
 # link: pmpac.pas takes pmpal3c.o with {$L pmpal3c.o}, PJA's pjav7.pas its
 # own, all found through -Fo<dir>. As PJA's build_c.sh.
 #
@@ -40,10 +40,10 @@ mkdir -p "$OUT"
 # shellcheck disable=SC2086
 $CC $FLAGS "$@" -c "$HERE/pmpal3c.c" -o "$OUT/pmpal3c.o"
 
-# and the vendored PJA's (pjav7c.o, pjasysc.o: the album covers' JPEGs; since
-# PJA 0.9.x its JPEG 2000 C too, which pjacodec links and PMPA never calls), by
-# its own build_c.sh, which since PJA 0.6.3 makes the same choice for 32-bit
-# x86 (-march=i686: its SSE2 path left out, its SSE4.1 and AVX2 copies by
-# cpuid)
+# and the vendored PPA's (vendor/ppa: the album covers' PNGs), by its own
+# build_c.sh, which builds its libdeflate, zopfli and zlib-ng, and the
+# vendored PJA's (vendor/ppa/vendor/pja: the covers' JPEGs; one PJA for
+# both) by PJA's own build_c.sh (PJA's choice for 32-bit x86: -march=i686,
+# its SSE2 path left out, its SSE4.1 and AVX2 copies by cpuid)
 # shellcheck disable=SC2086
-sh "$HERE/../vendor/pja/pas/build_c.sh" "$OUT" "$@"
+CC=$CC sh "$HERE/../vendor/ppa/pas/build_c.sh" "$OUT" "$@"

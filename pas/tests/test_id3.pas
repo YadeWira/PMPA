@@ -72,8 +72,8 @@ begin
     begin
       modes := modes + IntToStr(p[k].mode);
       { a JPEG, and its raw form the file's bytes }
-      if (Length(p[k].jpeg) < 3) or (p[k].jpeg[0] <> $FF) or (p[k].jpeg[1] <> $D8) then ok := False;
-      raw := Unsync(p[k].jpeg, p[k].mode);
+      if (Length(p[k].img) < 3) or (p[k].img[0] <> $FF) or (p[k].img[1] <> $D8) then ok := False;
+      raw := Unsync(p[k].img, p[k].mode);
       if Length(raw) <> p[k].rawLen then ok := False
       else for j := 0 to High(raw) do if raw[j] <> d[p[k].rawStart + j] then ok := False;
     end;
@@ -107,6 +107,38 @@ begin
     end;
   end;
   Check(ok, '200 bits flipped in a stream with a picture: no crash');
+
+  Writeln('PNG pictures (version 12, through PPA)');
+  d := LoadFile(IncludeTrailingPathDelimiter(ParamStr(1)) + 'v23_png.mp3');
+  ScanMpeg(d, S);
+  p := nil;
+  for k := 0 to S.count - 1 do
+    if S.segments[k].kind = skID3v2 then p := FindPictures(d, S.segments[k].offset, S.segments[k].length, True);
+  ok := (Length(p) = 1) and (p[0].kind = PIC_PNG) and (Length(p[0].img) > 8) and (p[0].img[0] = $89) and
+        (p[0].img[1] = $50);
+  Check(ok, 'v23_png.mp3: one PNG picture found');
+  for k := 0 to S.count - 1 do
+    if S.segments[k].kind = skID3v2 then p := FindPictures(d, S.segments[k].offset, S.segments[k].length);
+  Check(Length(p) = 0, 'v23_png.mp3: no picture before version 12');
+  s7 := EncodeAs(d, 11);
+  ok := (EncodeFile(d, s8) = esOk) and (DecodeFile(s8, Length(d), back) = dsOk) and Same(d, back);
+  Check(ok and (Length(s8) < Length(s7) - 1000),
+    Format('v23_png.mp3 back; version 11 %d B, version 12 %d B', [Length(s7), Length(s8)]));
+  ok := (DecodeFile(s7, Length(d), back) = dsOk) and Same(d, back);
+  Check(ok, 'v23_png.mp3 as version 11: back');
+  ok := True;
+  for k := 0 to 199 do
+  begin
+    back := Copy(s8, 0, Length(s8));
+    j := 20 + (k * 7919) mod (Length(back) - 20);
+    back[j] := back[j] xor (1 shl (k mod 8));
+    try
+      DecodeFile(back, Length(d), raw);
+    except
+      ok := False;
+    end;
+  end;
+  Check(ok, '200 bits flipped in a stream with a PNG picture: no crash');
 
   Writeln(cells, ' cells, ', failures, ' failures');
   if (failures > 0) or (cells < 25) then Halt(1);

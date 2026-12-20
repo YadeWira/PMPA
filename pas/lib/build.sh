@@ -19,7 +19,7 @@ apath() {
   case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) p=$(echo "$p" | sed -E 's|^/([A-Za-z])/|\1:/|') ;; esac
   echo "$p"
 }
-HERE=$(apath "$(dirname "$0")"); PAS=$(dirname "$HERE"); VEND=$(apath "$PAS/../vendor/pja/pas")
+HERE=$(apath "$(dirname "$0")"); PAS=$(dirname "$HERE"); VEND=$(apath "$PAS/../vendor/ppa/vendor/pja/pas"); VPPA=$(apath "$PAS/../vendor/ppa/pas")
 FPC=${FPC:-fpc}
 CC=${CC:-cc}
 mkdir -p "$OUT/c" "$OUT/u"
@@ -55,6 +55,6 @@ echo "units from $PAS, objects in $OUT/c"
 # MSYS would take "-Fud:/..." for a list of paths (the colon) and rewrite
 # it: no conversion for FreePascal's arguments
 # shellcheck disable=SC2086
-MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' $FPC -O3 -dPMPA_FAST -dPJA_FAST $CG $LDN -Fu"$PAS" -Fi"$PAS" -Fu"$VEND" -Fi"$VEND" -Fo"$OUT/c" -FU"$OUT/u" -o"$OUT/pmpa.$EXT" "$HERE/pmpalib.pas" \
+MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' $FPC -O3 -dPMPA_FAST -dPPA_FAST -dPJA_FAST $CG $LDN -Fu"$PAS" -Fi"$PAS" -Fu"$VPPA" -Fi"$VPPA" -Fu"$VEND" -Fi"$VEND" -Fo"$OUT/c" -FU"$OUT/u" -o"$OUT/pmpa.$EXT" "$HERE/pmpalib.pas" \
   > "$OUT/fpc.log" 2>&1 || { cat "$OUT/fpc.log"; exit 1; }
 echo "$OUT/pmpa.$EXT"

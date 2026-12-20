@@ -594,3 +594,38 @@ two counters with no mixer (14% faster than version 10 together with the
 rest, but +0.45 points: it would have taken most of the lead over balrogg
 on Layer III), and all the mantissa bits by one counter (+0.26). Reading a
 version 10 stream is as fast as before (21.2 s on the set, both builds).
+
+## The stream, version 12: PNG covers through PPA (19/12/2026)
+
+Version 11 kept a PNG picture as bytes: PNG covers waited for a PPA whose
+streams no longer change, and PPA froze its formats in its 0.9.0. Of the
+276 MP3 with an ID3v2 tag in the covers' measurement set, 62 hold a
+picture: 56 JPEG, about 185 KB each, and 6 PNG, about 390 KB each (5 of
+them whole within the first MB the set keeps). The PNGs are few, but each weighs
+twice a JPEG, and a PNG is compressed already: as bytes it stays about as
+it is.
+
+Version 12 is version 11 with one change: `pmpaid3` finds a picture whose
+bytes start with PNG's signature (`89 50 4E 47 0D 0A 1A 0A`) as it finds a
+JPEG, and the tag codes each picture's kind (`F_PICKIND`, one bit:
+`PIC_JPEG` or `PIC_PNG`) after its mode. A PNG's bytes (from the
+signature to the frame's end, unsynchronisation undone) go to the vendored
+PPA 0.9.1 (`vendor/ppa`: `ppacodec.Compress` with its defaults, what `ppa
+a` does, verified; `ppacodec.Decompress`, capped at the raw length); its
+stream is kept as a JPEG's PJA stream is, its length and then its bytes at
+even odds. A PNG PPA does not take, or does not make smaller, stays bytes.
+
+PPA brings its own PJA (0.9.18; two do not fit in one program), so the
+JPEG pictures go through it too: it writes, for the covers of the set, the
+streams 0.9.9 wrote, and it reads every stream earlier PMPA releases hold.
+
+The five PNG covers of the set, alone: 2,339,705 B as PNG, 1,529,976 B as
+PPA streams (65.4%). The covers' set (the first MB of 296 MP3 PMPA takes),
+0.8.2 against this build: 231,996,534 B against 231,184,664 B; the five
+files with a PNG cover 4,648,236 B against 3,836,362 B (−17.5%); the files
+with a JPEG cover ±1 B (the kind's bit); every file back byte for byte,
+and every 0.8.2 `.pmpa` read. Time stays about the same (PPA's work
+takes the place of modelling the PNG as bytes: the file with a 1 MB cover
+2.0 s both ways), but PPA's memory comes with it: that file 174 MB at its
+peak against 28 MB (on one thread; a small PNG may take as much, while PPA
+looks for its deflate's parameters).

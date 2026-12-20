@@ -54,7 +54,8 @@ comes back byte for byte, and nothing is written unless it verified.
 - **Layer II** (MP2) and **Layer I** (MP1): MPEG-1 and 2, every allocation
   table, with or without CRC, free format.
 - **Tags**: ID3v2, ID3v1, APE and Lyrics3, kept as they are; the JPEG
-  covers inside ID3v2 tags recompressed through PJA (since 0.2.0).
+  covers inside ID3v2 tags recompressed through PJA (since 0.2.0), the PNG
+  ones through PPA (since 0.9.0).
 - MPEG audio inside WAV, MP4/M4A and MPEG program streams: the frames
   modelled, the container's bytes kept.
 
@@ -222,15 +223,16 @@ FreePascal 3.2 and a C compiler (gcc or clang):
 
 ```sh
 pas/build_c.sh build/c                       # the C part (PMPA's and the vendored PJA's)
-fpc -O3 -dPMPA_FAST -dPJA_FAST -Fupas -Fipas -Fuvendor/pja/pas -Fivendor/pja/pas \
+fpc -O3 -dPMPA_FAST -dPPA_FAST -dPJA_FAST -Fupas -Fipas -Fuvendor/ppa/pas -Fivendor/ppa/pas -Fuvendor/ppa/vendor/pja/pas -Fivendor/ppa/vendor/pja/pas \
     -Fobuild/c -FUbuild -opmpa pas/pmpacli.pas   # the command
 ./run_tests.sh                               # every test
 ```
 
 ## License
 
-MIT, see `LICENSE`. The album covers' codec is PJA, vendored in
-`vendor/pja`; see `NOTICE` for that and other credits.
+MIT, see `LICENSE`. The album covers' codecs are PPA (PNG) and PJA (JPEG),
+vendored in `vendor/ppa` (PJA in `vendor/ppa/vendor/pja`); see `NOTICE` for
+those and other credits.
 
 [ciBadge]: https://github.com/YadeWira/PMPA/actions/workflows/ci.yml/badge.svg?branch=main "Continuous Integration"
 [ciLink]: https://github.com/YadeWira/PMPA/actions/workflows/ci.yml

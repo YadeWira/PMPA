@@ -1,0 +1,14 @@
+PPA 0.9.1 (tag v0.9.1, commit 918d56c), https://github.com/YadeWira/PPA,
+copied unmodified from the tag with git archive: LICENSE, NOTICE, the
+units and C of pas/ (not its tests, plugin, lib or build folders) and its
+vendor/ folder (libdeflate, zlib-ng, zopfli, and PJA 0.9.18 in
+vendor/pja). PPA's formats are frozen since its 0.9.0; 0.9.1 writes 0.9.0's
+streams. Vendored with ppa's OK (aim, 19/12/2026).
+
+PMPA uses it for the PNG pictures of ID3v2 tags (stream version 12 on):
+ppacodec.Compress with its defaults (what `ppa a` does), ppacodec.Decompress.
+Its PJA (vendor/ppa/vendor/pja) is PMPA's too, for the JPEG ones: two PJAs
+do not fit in one program, and PPA's needs 0.9.18.
+
+Do not patch these files here: changes go to the PPA repository, and a new
+release tag comes in whole, replacing this directory.

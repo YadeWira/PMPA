@@ -2,13 +2,15 @@
   each one has to give. The samples are the start of synthetic files in
   tests/ (scripts/mksamples.py made them): a Layer I, a Layer II and a
   Layer III file with CRCs, a Layer III file whose ID3v2 tag holds a JPEG
-  (through PJA), the Layer III one again as stream version 7 (0.1.0's,
+  (through PJA), one whose tag holds a PNG (through PPA, since stream
+  version 12), the Layer III one again as stream version 7 (0.1.0's,
   before the covers), and the cover one as stream version 8, the very
   .pmpa 0.3.x wrote (pas/tests/selftest_v8.pmpa, its covers through PJA
   0.6.3), as stream version 9, the very .pmpa 0.5.2 wrote
-  (pas/tests/selftest_v9.pmpa), and as stream version 10, the very .pmpa
-  0.7.0 wrote (pas/tests/selftest_v10.pmpa): the last four selftest only
-  extracts.
+  (pas/tests/selftest_v9.pmpa), as stream version 10, the very .pmpa
+  0.7.0 wrote (pas/tests/selftest_v10.pmpa), and as stream version 11, the
+  very .pmpa 0.8.2 wrote (pas/tests/selftest_v11.pmpa): the last five
+  selftest only extracts.
 
     gen_selftest <tests dir> <out .inc>
 
@@ -27,18 +29,21 @@ type
   end;
 
 const
-  SAMPLES: array[0..7] of TSample = (
+  SAMPLES: array[0..9] of TSample = (
     (name: 'l1_64k_32k_mono_crc.mp1'; path: 'mp1/l1_64k_32k_mono_crc.mp1'; ext: 'mp1'; cut: 3072; ver: 0; fixed: ''),
     (name: 'l2_64k_32k_mono_crc.mp2'; path: 'mp2/l2_64k_32k_mono_crc.mp2'; ext: 'mp2'; cut: 3072; ver: 0; fixed: ''),
     (name: 'l3_mpeg25_32k_12k_crc.mp3'; path: 'mp3/l3_mpeg25_32k_12k_crc.mp3'; ext: 'mp3'; cut: 3072; ver: 0; fixed: ''),
     (name: 'v23_tag_unsync_every_ff.mp3'; path: 'covers/v23_tag_unsync_every_ff.mp3'; ext: 'mp3'; cut: 3072; ver: 0; fixed: ''),
+    (name: 'v23_png.mp3'; path: 'covers/v23_png.mp3'; ext: 'mp3'; cut: 3072; ver: 0; fixed: ''),
     (name: 'l3_mpeg25_32k_12k_crc.mp3 (version 7)'; path: 'mp3/l3_mpeg25_32k_12k_crc.mp3'; ext: 'mp3'; cut: 3072; ver: 7; fixed: ''),
     (name: 'v23_tag_unsync_every_ff.mp3 (version 8)'; path: 'covers/v23_tag_unsync_every_ff.mp3'; ext: 'mp3'; cut: 3072; ver: 8;
      fixed: '../pas/tests/selftest_v8.pmpa'),
     (name: 'v23_tag_unsync_every_ff.mp3 (version 9)'; path: 'covers/v23_tag_unsync_every_ff.mp3'; ext: 'mp3'; cut: 3072; ver: 9;
      fixed: '../pas/tests/selftest_v9.pmpa'),
     (name: 'v23_tag_unsync_every_ff.mp3 (version 10)'; path: 'covers/v23_tag_unsync_every_ff.mp3'; ext: 'mp3'; cut: 3072; ver: 10;
-     fixed: '../pas/tests/selftest_v10.pmpa'));
+     fixed: '../pas/tests/selftest_v10.pmpa'),
+    (name: 'v23_tag_unsync_every_ff.mp3 (version 11)'; path: 'covers/v23_tag_unsync_every_ff.mp3'; ext: 'mp3'; cut: 3072; ver: 11;
+     fixed: '../pas/tests/selftest_v11.pmpa'));
 
 function LoadFile(const f: string): TBytes;
 var s: TFileStream;

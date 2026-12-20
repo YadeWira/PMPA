@@ -51,7 +51,7 @@ interface
 uses SysUtils, pmpampeg, pmpal3, pmpahuff, pmpal12;
 
 const
-  STREAM_VERSION = 11;
+  STREAM_VERSION = 12;
   PMPA_VERSION = '0.8.2';
 
 type
@@ -156,7 +156,7 @@ const
     ' si sfcompress', ' si winswitch', ' si blocktype', ' si mixed', ' si table0',
     ' si table1', ' si table2', ' si subgain', ' si region0', ' si region1', ' si preflag',
     ' si sfscale', ' si count1tab', ' si crc', ' quads', ' tail length', 'L12 allocation',
-    ' pictures', ' picture modes', 'covers (PJA)');
+    ' pictures', ' picture modes', 'covers (PJA, PPA)');
 var
   { what encoding cost, in bits, by part (the tools' build only) }
   Costs: array[0..35] of Double;
@@ -166,7 +166,7 @@ var
 
 implementation
 
-uses {$ifdef PMPA_COSTS} Math, {$endif} pmpaarith, pmpamodel, pmpalimits, pmpaid3, pmpastage, pjacodec, pjav7;
+uses {$ifdef PMPA_COSTS} Math, {$endif} pmpaarith, pmpamodel, pmpalimits, pmpaid3, pmpastage, ppacodec, pjacodec, pjav7;
 
 const
   LIMIT_STRUCT = 127;   { the structure (kinds, headers, lengths) is steady }
@@ -179,7 +179,8 @@ const
   F_SFC = 6; F_WS = 7; F_BT = 8; F_MIX = 9; F_TAB = 10; { 10, 11, 12 }
   F_SUBG = 13; F_R0 = 14; F_R1 = 15; F_PRE = 16; F_SFS = 17; F_C1 = 18; F_CRC = 19;
   F_QUADS = 20; F_TAIL = 21; F_ODD = 22; F_PIC = 23; F_PICMODE = 24; F_MDBD = 25;
-  N_FIELDS = 26;
+  F_PICKIND = 26;  { version 12: a picture's kind (pmpaid3's PIC_*) }
+  N_FIELDS = 27;
   { the values' contexts: how many of each }
   N_CAP = 7;      { what the table allows: 1, 2, 3, 5, 7, 15, 15 and linbits }
   N_NB = 8;       { the two values before }
@@ -2014,15 +2015,16 @@ end;
 
 { version 8: an ID3v2 tag (len bytes at pos), its JPEG pictures through
   PJA: how many; for each, the bytes before it, its raw length, how its
-  bytes are in the file (pmpaid3's MODE_*) and PJA's stream (its length,
-  then its bytes at even odds: they are compressed already); then the
-  bytes after the last. A picture PJA does not make smaller stays bytes.
-  False if the stream is damaged. }
+  bytes are in the file (pmpaid3's MODE_*), since version 12 its kind
+  (pmpaid3's PIC_*: a PNG through PPA), and PJA's (PPA's) stream (its
+  length, then its bytes at even odds: they are compressed already); then
+  the bytes after the last. A picture PJA (PPA) does not make smaller stays
+  bytes. False if the stream is damaged. }
 function CodeTag(var m: TModel; var d: TBytes; pos, len: Int64): Boolean;
 var
   pics: TPictures; streams: array of TBytes; keep: array of Integer;
-  n, k, i, mode, j: Integer; cur, stop, gap, rawLen, slen: Int64; st, jpeg, raw: TBytes;
-  r: TCodecResult;
+  n, k, i, mode, kind, j: Integer; cur, stop, gap, rawLen, slen: Int64; st, img, raw: TBytes;
+  r: TCodecResult; ok: Boolean; why: string; stats: TCodecStats;
 begin
   Result := False;
   stop := pos + len;
@@ -2030,16 +2032,23 @@ begin
   n := 0;
   if not m.decoding then
   begin
-    pics := FindPictures(d, pos, len);
+    pics := FindPictures(d, pos, len, m.ver >= 12);
     SetLength(streams, Length(pics)); SetLength(keep, Length(pics));
     for k := 0 to High(pics) do
     begin
+      st := nil;
       try
-        r := pjacodec.Compress(pics[k].jpeg, st, True, 1, False, True, True);
+        if pics[k].kind = PIC_PNG then
+          ok := ppacodec.Compress(pics[k].img, st, why, stats)
+        else
+        begin
+          r := pjacodec.Compress(pics[k].img, st, True, 1, False, True, True);
+          ok := r.Ok;
+        end;
       except
-        r.err := ceNoRoundTrip;
+        ok := False;
       end;
-      if r.Ok and (Length(st) < pics[k].rawLen) then
+      if ok and (Length(st) > 0) and (Length(st) < pics[k].rawLen) then
       begin
         keep[n] := k; streams[n] := st;
         Inc(n);
@@ -2051,11 +2060,11 @@ begin
   cur := pos;
   for i := 0 to n - 1 do
   begin
-    gap := 0; rawLen := 0; mode := 0; slen := 0;
+    gap := 0; rawLen := 0; mode := 0; kind := PIC_JPEG; slen := 0;
     if not m.decoding then
     begin
       gap := pics[keep[i]].rawStart - cur; rawLen := pics[keep[i]].rawLen;
-      mode := pics[keep[i]].mode; slen := Length(streams[i]);
+      mode := pics[keep[i]].mode; kind := pics[keep[i]].kind; slen := Length(streams[i]);
     end;
     Part(33);
     gap := CodeLength(m, gap + 1) - 1;
@@ -2069,6 +2078,7 @@ begin
     Part(34);
     mode := CodeField(m, mode, 2, F_PICMODE, 0);
     if mode > MODE_UNSYNC_ALL then Exit;
+    if m.ver >= 12 then kind := CodeField(m, kind, 1, F_PICKIND, 0);
     Part(33);
     slen := CodeLength(m, slen);
     if (slen < 1) or (slen > rawLen) then Exit;
@@ -2078,13 +2088,20 @@ begin
       st := nil;
       SetLength(st, slen);
       for j := 0 to slen - 1 do st[j] := Byte(m.dec.Direct(8));
+      img := nil;
       try
-        r := pjacodec.Decompress(st, jpeg, rawLen, 1, 0);
+        if kind = PIC_PNG then
+          ok := ppacodec.Decompress(st, rawLen, img, why)
+        else
+        begin
+          r := pjacodec.Decompress(st, img, rawLen, 1, 0);
+          ok := r.Ok;
+        end;
       except
         Exit;
       end;
-      if not r.Ok then Exit;
-      raw := Unsync(jpeg, mode);
+      if not ok then Exit;
+      raw := Unsync(img, mode);
       if Length(raw) <> rawLen then Exit;
       Move(raw[0], d[cur], rawLen);
     end

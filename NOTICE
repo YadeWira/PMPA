@@ -20,7 +20,15 @@ pas/tests/kat.txt holds test vectors of the official BLAKE3 implementation
 Vendored
 --------
 
-vendor/pja is PJA 0.9.9 (https://github.com/YadeWira/PJA, tag v0.9.9),
-copied unmodified from its release's vendor tarball (vendor/pja/VERSION.txt
-says how): MIT (vendor/pja/LICENSE), its NOTICE in vendor/pja/NOTICE.
-PMPA uses it for the JPEG pictures of ID3v2 tags.
+vendor/ppa is PPA 0.9.1 (https://github.com/YadeWira/PPA, tag v0.9.1,
+commit 918d56c), copied unmodified from the tag (its pas/ units and C, its
+vendor/ folder): MIT (vendor/ppa/LICENSE), its NOTICE in vendor/ppa/NOTICE,
+which names the deflate libraries it brings in vendor/ppa/vendor:
+libdeflate 1.26 (MIT), zlib-ng 2.3.3 (zlib license) and zopfli 1.0.3
+(Apache License 2.0). PMPA uses it for the PNG pictures of ID3v2 tags.
+
+vendor/ppa/vendor/pja is PJA 0.9.18 (https://github.com/YadeWira/PJA, tag
+v0.9.18), as PPA vendors it (vendor/ppa/vendor/pja/VERSION.txt says how):
+MIT (vendor/ppa/vendor/pja/LICENSE), its NOTICE in
+vendor/ppa/vendor/pja/NOTICE. PMPA uses it for the JPEG pictures of ID3v2
+tags (one PJA for PPA and PMPA: two do not fit in one program).

@@ -231,7 +231,7 @@ the original's bytes, `pmpa_size` the `.pmpa`'s.
 | `x` | `output`, `original_size`, `pmpa_size` |
 | `t` | `original_size`, `pmpa_size` |
 | `list` | `original_size`, `pmpa_size`, `ratio_percent`, `stored`, `extension`, `blake3_128` |
-| `info` | the tree the text shows: `format`, `size`, and the format's own (MPEG audio: `streams`, `frames`, `seconds`, `tags`, `jpeg_pictures`, `other_bytes`, `metadata_bytes`...; `.pmpa`: `container`, `stream` with `version` a number and `bands`); then `pmpa`: `command` (`a` or `x`), `ok`, `summary` (the line of the text), and for `a`: `takes`, `stream` (in words), `stream_version` (a number; 0 for stored as is), `pmpa_size`, `ratio_percent`, or `error`; for `x`: `original_size` or `error` |
+| `info` | the tree the text shows: `format`, `size`, and the format's own (MPEG audio: `streams`, `frames`, `seconds`, `tags`, `jpeg_pictures`, `png_pictures`, `other_bytes`, `metadata_bytes`...; `.pmpa`: `container`, `stream` with `version` a number and `bands`); then `pmpa`: `command` (`a` or `x`), `ok`, `summary` (the line of the text), and for `a`: `takes`, `stream` (in words), `stream_version` (a number; 0 for stored as is), `pmpa_size`, `ratio_percent`, or `error`; for `x`: `original_size` or `error` |
 | `--stats` (`a`, `x`, `t`) | `stats`: each stage's `NAME_ms`, `total_ms`, `threads`, `bands` |
 
 The summary: `command`, `files`, `failed`, `bugs`, `bytes_in`, `bytes_out`,

@@ -25,7 +25,7 @@ sh pas/build_c.sh "$OUT/c" || { echo "the C part did not build (CC=${CC:-cc})"; 
 
 echo "== layer tests"
 for prog in test_blake3 test_arith test_mpeg test_l3 test_l12 test_id3 test_codec test_format; do
-  $FPC -O2 -Fupas -Fipas -Fuvendor/pja/pas -Fivendor/pja/pas -Fo"$OUT/c" -FU"$OUT/t" -FE"$OUT/t" "pas/tests/$prog.pas" > "$OUT/fpc.log" 2>&1 \
+  $FPC -O2 -Fupas -Fipas -Fuvendor/ppa/pas -Fivendor/ppa/pas -Fuvendor/ppa/vendor/pja/pas -Fivendor/ppa/vendor/pja/pas -Fo"$OUT/c" -FU"$OUT/t" -FE"$OUT/t" "pas/tests/$prog.pas" > "$OUT/fpc.log" 2>&1 \
     || { cat "$OUT/fpc.log"; exit 1; }
 done
 "$OUT/t/test_blake3$EXE" pas/tests/kat.txt | tail -1
@@ -47,7 +47,7 @@ echo "== the command"
 # the commit, for --version and report (release.yml sets it from the tag)
 if [ -z "${PMPA_COMMIT:-}" ]; then PMPA_COMMIT=$(git rev-parse --short HEAD 2>/dev/null || true); fi
 export PMPA_COMMIT
-$FPC -O3 -dPMPA_FAST -dPJA_FAST -Fupas -Fipas -Fuvendor/pja/pas -Fivendor/pja/pas -Fo"$OUT/c" -FU"$OUT/u" -o"$OUT/pmpa$EXE" pas/pmpacli.pas > "$OUT/fpc.log" 2>&1 \
+$FPC -O3 -dPMPA_FAST -dPPA_FAST -dPJA_FAST -Fupas -Fipas -Fuvendor/ppa/pas -Fivendor/ppa/pas -Fuvendor/ppa/vendor/pja/pas -Fivendor/ppa/vendor/pja/pas -Fo"$OUT/c" -FU"$OUT/u" -o"$OUT/pmpa$EXE" pas/pmpacli.pas > "$OUT/fpc.log" 2>&1 \
   || { cat "$OUT/fpc.log"; exit 1; }
 "$OUT/pmpa$EXE" --version
 # the samples inside the binary, on every SIMD path here

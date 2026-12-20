@@ -2,7 +2,7 @@
   in the file, as the codec sees it. The frames by stream (version, layer,
   sample rate, channel mode), their bit rates, CRCs and length in time; the
   tags (ID3v2, ID3v1, APE, Lyrics3) with their place and size, and in each
-  ID3v2 tag the JPEG pictures PMPA takes through PJA; the bytes that are
+  ID3v2 tag the JPEG pictures PMPA takes through PJA (and the PNG ones, through PPA); the bytes that are
   neither (a container's headers, junk), and the container when there is
   one PMPA knows (WAV, MP4, MPEG-PS).
 
@@ -80,7 +80,7 @@ procedure DescribeMpeg(const d: TBytes; n: TInfoNode);
 var
   S: TMpegScan; hd: TMpegHeader; i, k, nStreams, nTags, nRaw: Integer; sums: array of TStreamSum;
   streams, tags, raws, it, pl, meta: TInfoNode; p: TPictures; secs: Double;
-  tagBytes: array[TSegmentKind] of Int64; picBytes, picCount: Int64; c, line: string; sk: TSegmentKind;
+  tagBytes: array[TSegmentKind] of Int64; picBytes, picCount, pngBytes, pngCount, nj, np: Int64; c, line: string; sk: TSegmentKind;
 begin
   ScanMpeg(d, S);
   n.Str('format', 'MPEG audio');
@@ -88,7 +88,7 @@ begin
   c := ContainerOf(d);
   if c <> '' then n.Str('container', c);
   sums := nil;
-  nTags := 0; nRaw := 0; picBytes := 0; picCount := 0;
+  nTags := 0; nRaw := 0; picBytes := 0; picCount := 0; pngBytes := 0; pngCount := 0;
   for sk := Low(TSegmentKind) to High(TSegmentKind) do tagBytes[sk] := 0;
   tags := TInfoNode.Create(ikList, 'tags');
   raws := TInfoNode.Create(ikList, 'other_bytes');
@@ -130,7 +130,7 @@ begin
         Inc(tagBytes[S.segments[i].kind], S.segments[i].length);
         p := nil;
         if S.segments[i].kind = skID3v2 then
-          p := FindPictures(d, S.segments[i].offset, S.segments[i].length);
+          p := FindPictures(d, S.segments[i].offset, S.segments[i].length, True);
         if nTags <= MAX_LISTED_TAGS then begin
           it := tags.Obj;
           it.Str('kind', SegmentKindName(S.segments[i].kind));
@@ -144,9 +144,12 @@ begin
             line := line + ', version 2.' + IntToStr(d[S.segments[i].offset + 3]);
             if d[S.segments[i].offset + 5] and $80 <> 0 then line := line + ', unsynchronised';
           end;
-          if Length(p) > 0 then begin
+          nj := 0; np := 0;
+          for k := 0 to High(p) do
+            if p[k].kind = PIC_PNG then Inc(np) else Inc(nj);
+          if nj > 0 then begin
             pl := it.List('jpeg_pictures');
-            for k := 0 to High(p) do begin
+            for k := 0 to High(p) do if p[k].kind = PIC_JPEG then begin
               with pl.Obj do begin
                 Num('offset', p[k].rawStart);
                 Num('length', p[k].rawLen);
@@ -155,16 +158,33 @@ begin
               pl.items[High(pl.items)].line := 'at ' + IntToStr(p[k].rawStart) + ', ' + IntToStr(p[k].rawLen) +
                 ' B, mode ' + IntToStr(p[k].mode);
             end;
-            line := line + ', ' + IntToStr(Length(p)) + ' JPEG picture(s)';
+            line := line + ', ' + IntToStr(nj) + ' JPEG picture(s)';
+          end;
+          if np > 0 then begin
+            pl := it.List('png_pictures');
+            for k := 0 to High(p) do if p[k].kind = PIC_PNG then begin
+              with pl.Obj do begin
+                Num('offset', p[k].rawStart);
+                Num('length', p[k].rawLen);
+                Num('mode', p[k].mode);
+              end;
+              pl.items[High(pl.items)].line := 'at ' + IntToStr(p[k].rawStart) + ', ' + IntToStr(p[k].rawLen) +
+                ' B, mode ' + IntToStr(p[k].mode);
+            end;
+            line := line + ', ' + IntToStr(np) + ' PNG picture(s)';
           end;
           it.line := line;
           { with pictures, its fields under it, not on one line }
           if Length(p) > 0 then it.line := '';
         end;
-        for k := 0 to High(p) do begin
-          Inc(picCount);
-          Inc(picBytes, p[k].rawLen);
-        end;
+        for k := 0 to High(p) do
+          if p[k].kind = PIC_PNG then begin
+            Inc(pngCount);
+            Inc(pngBytes, p[k].rawLen);
+          end else begin
+            Inc(picCount);
+            Inc(picBytes, p[k].rawLen);
+          end;
       end;
     { the streams }
     streams := n.List('streams');
@@ -197,6 +217,8 @@ begin
     if nTags > MAX_LISTED_TAGS then n.Num('tags_not_listed', nTags - MAX_LISTED_TAGS);
     n.Num('jpeg_pictures', picCount);
     n.Num('jpeg_picture_bytes', picBytes);
+    n.Num('png_pictures', pngCount);
+    n.Num('png_picture_bytes', pngBytes);
     n.Num('other_bytes_total', S.rawBytes);
     n.Add(raws);
     raws := nil;

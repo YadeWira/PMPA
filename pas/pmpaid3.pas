@@ -4,13 +4,14 @@
   An ID3v2 tag keeps a picture in an APIC frame (v2.3, v2.4) or a PIC frame
   (v2.2): a text encoding, a MIME type (v2.2: three letters), a picture
   type, a description, then the picture's bytes. This unit finds those
-  whose bytes are a JPEG (by their first bytes, whatever the MIME type
-  says: "image/jpg" is common) and says where they are in the file.
+  whose bytes are a JPEG or (stream version 12 on) a PNG, by their first
+  bytes, whatever the MIME type says ("image/jpg" is common), and says
+  where they are in the file.
 
   Unsynchronisation inserts a 0 after some FF bytes: over the whole tag
   (v2.2, v2.3) or over one frame (v2.4). A picture's bytes in the file are
-  then a range of raw bytes whose undone form is the JPEG; Unsync gives the
-  raw form back from the JPEG, in one of two ways (MODE_*), and the caller
+  then a range of raw bytes whose undone form is the picture; Unsync gives
+  the raw form back from the picture, in one of two ways (MODE_*), and the caller
   keeps a picture only if one of them gives exactly the file's bytes.
   Compressed or encrypted frames are left alone. Anything this unit does
   not understand is no picture: the tag's bytes are kept as they are. }
@@ -25,26 +26,30 @@ interface
 uses SysUtils;
 
 const
-  { how the JPEG's bytes are in the file }
+  { how the picture's bytes are in the file }
   MODE_PLAIN = 0;       { as they are }
   MODE_UNSYNC = 1;      { a 0 after each FF that comes before a byte of E0 or more, or a 0 }
   MODE_UNSYNC_ALL = 2;  { a 0 after each FF }
   MAX_PICTURES = 64;
+  { what a picture is }
+  PIC_JPEG = 0;
+  PIC_PNG = 1;          { stream version 12 on }
 
 type
   TPicture = record
     rawStart, rawLen: Int64;      { in the file }
     mode: Integer;                { MODE_*, the one that gives the raw bytes back }
-    jpeg: TBytes;                 { the picture's bytes, unsynchronisation undone }
+    kind: Integer;                { PIC_* }
+    img: TBytes;                  { the picture's bytes, unsynchronisation undone }
   end;
   TPictures = array of TPicture;
 
-{ the JPEG pictures of the ID3v2 tag at d[tagStart], tagLen bytes in all
-  (its header included), in the order they are in the file; only those
-  whose raw bytes one of the modes gives back }
-function FindPictures(const d: TBytes; tagStart, tagLen: Int64): TPictures;
+{ the JPEG pictures (and the PNG ones too if png) of the ID3v2 tag at
+  d[tagStart], tagLen bytes in all (its header included), in the order they
+  are in the file; only those whose raw bytes one of the modes gives back }
+function FindPictures(const d: TBytes; tagStart, tagLen: Int64; png: Boolean = False): TPictures;
 { the raw form of a picture's bytes in mode m }
-function Unsync(const jpeg: TBytes; m: Integer): TBytes;
+function Unsync(const img: TBytes; m: Integer): TBytes;
 
 implementation
 
@@ -59,18 +64,18 @@ begin
   Result := (Int64(d[at]) shl 24) or (Int64(d[at + 1]) shl 16) or (Int64(d[at + 2]) shl 8) or Int64(d[at + 3]);
 end;
 
-function Unsync(const jpeg: TBytes; m: Integer): TBytes;
+function Unsync(const img: TBytes; m: Integer): TBytes;
 var i, n: Integer;
 begin
   Result := nil;
-  SetLength(Result, 2 * Length(jpeg));
+  SetLength(Result, 2 * Length(img));
   n := 0;
-  for i := 0 to High(jpeg) do
+  for i := 0 to High(img) do
   begin
-    Result[n] := jpeg[i]; Inc(n);
-    if (m <> MODE_PLAIN) and (jpeg[i] = $FF) then
+    Result[n] := img[i]; Inc(n);
+    if (m <> MODE_PLAIN) and (img[i] = $FF) then
       if (m = MODE_UNSYNC_ALL) or
-         ((i < High(jpeg)) and ((jpeg[i + 1] >= $E0) or (jpeg[i + 1] = 0))) then
+         ((i < High(img)) and ((img[i + 1] >= $E0) or (img[i + 1] = 0))) then
       begin
         Result[n] := 0; Inc(n);
       end;
@@ -105,12 +110,13 @@ begin
 end;
 
 { the bytes of v from k to the end of a frame at k + size (exclusive): the
-  picture inside a picture frame's content, from its text encoding on;
-  -1 if it is not one this unit takes }
-function PictureStart(const c: TBytes; ver: Integer): Integer;
+  picture inside a picture frame's content, from its text encoding on, and
+  its kind (PIC_*); -1 if it is not one this unit takes (a PNG only if png) }
+function PictureStart(const c: TBytes; ver: Integer; png: Boolean; out kind: Integer): Integer;
 var k, enc: Integer;
 begin
   Result := -1;
+  kind := PIC_JPEG;
   if Length(c) < 4 then Exit;
   enc := c[0];
   if enc > 3 then Exit;
@@ -134,14 +140,19 @@ begin
     while (k < Length(c)) and (c[k] <> 0) do Inc(k);
     Inc(k);
   end;
-  if k + 3 > Length(c) then Exit;
-  if (c[k] <> $FF) or (c[k + 1] <> $D8) or (c[k + 2] <> $FF) then Exit;
-  Result := k;
+  if (k + 3 <= Length(c)) and (c[k] = $FF) and (c[k + 1] = $D8) and (c[k + 2] = $FF) then
+    Result := k
+  else if png and (k + 8 <= Length(c)) and (c[k] = $89) and (c[k + 1] = $50) and (c[k + 2] = $4E) and
+          (c[k + 3] = $47) and (c[k + 4] = $0D) and (c[k + 5] = $0A) and (c[k + 6] = $1A) and (c[k + 7] = $0A) then
+  begin
+    kind := PIC_PNG;
+    Result := k;
+  end;
 end;
 
-function FindPictures(const d: TBytes; tagStart, tagLen: Int64): TPictures;
+function FindPictures(const d: TBytes; tagStart, tagLen: Int64; png: Boolean): TPictures;
 var
-  ver, tflags, hdr, fflags, k, m, start: Integer; size, bodyLen, pos, fsize, rawA, rawB, extLen: Int64;
+  ver, tflags, hdr, fflags, k, m, start, kind: Integer; size, bodyLen, pos, fsize, rawA, rawB, extLen: Int64;
   whole, frameView: TView; tagUnsync, frameUnsync, same: Boolean;
   id: array[0..3] of Byte; content, raw: TBytes; p: TPicture; n, j: Integer;
 begin
@@ -207,12 +218,13 @@ begin
         rawB := whole.at[pos + hdr + fsize];
         MakeView(d, rawA, rawB - rawA, frameUnsync or tagUnsync, frameView);
         content := Copy(frameView.b, 0, frameView.n);
-        start := PictureStart(content, ver);
+        start := PictureStart(content, ver, png, kind);
         if (start >= 0) and (n < MAX_PICTURES) then
         begin
           p.rawStart := frameView.at[start];
           p.rawLen := frameView.at[frameView.n] - p.rawStart;
-          p.jpeg := Copy(content, start, Length(content) - start);
+          p.kind := kind;
+          p.img := Copy(content, start, Length(content) - start);
           { the mode that gives the file's bytes back, if one does }
           p.mode := -1;
           for m := MODE_PLAIN to MODE_UNSYNC_ALL do
@@ -220,7 +232,7 @@ begin
             begin
               if (m = MODE_PLAIN) and (frameUnsync or tagUnsync) then Continue;
               if (m <> MODE_PLAIN) and not (frameUnsync or tagUnsync) then Continue;
-              raw := Unsync(p.jpeg, m);
+              raw := Unsync(p.img, m);
               same := Length(raw) = p.rawLen;
               if same then
                 for j := 0 to High(raw) do
