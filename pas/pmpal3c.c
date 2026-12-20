@@ -478,17 +478,42 @@ static int l_d(samples_t *s, const uint32_t *c, int id, int prefix, int b)
     return l_decide(s, b, hs, 32 + s->ci * 4 + id);
 }
 
+/* the counters l_d will read for (id, prefix), asked of the memory ahead:
+   the table is larger than the caches, and a decision's counters are
+   known a decision or more before it reads them. Only a hint: nothing it
+   computes changes. */
+static void l_pre(const samples_t *s, const uint32_t *c, int id, int prefix)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    uint32_t key = (uint32_t)(((uint64_t)(id * 256 + prefix + 1) * 0x9E3779B1u) & 0xFFFFFFFFu);
+    int i;
+    for (i = 0; i < 5; i++) __builtin_prefetch(&s->vt[(c[i] ^ key) & s->vtMask]);
+    __builtin_prefetch(&s->vt[(((uint32_t)s->ci * 7919u) ^ key) & s->vtMask]);
+#else
+    (void)s; (void)c; (void)id; (void)prefix;
+#endif
+}
+
 /* CodeSample: zero, sign, bit length, the bits below the top one */
 static int l_sample(samples_t *s, int32_t x, const uint32_t *c)
 {
     int a = iabs(x), L, maxL, bit, k, sg;
+    l_pre(s, c, 1, 0);
+    l_pre(s, c, 2, 1);
     if (l_d(s, c, 0, 0, a > 0) == 0) return 0;
     sg = l_d(s, c, 1, 0, x < 0);
     maxL = bitlen(s->top);
     L = 1;
-    while (L < maxL && l_d(s, c, 2, L, bitlen(a) > L) == 1) L++;
+    while (L < maxL) {
+        if (L + 1 < maxL) l_pre(s, c, 2, L + 1);
+        if (l_d(s, c, 2, L, bitlen(a) > L) != 1) break;
+        L++;
+    }
     k = 1;
-    for (bit = L - 2; bit >= 0; bit--) k = k * 2 + l_d(s, c, 3 + L, k & 255, (a >> bit) & 1);
+    for (bit = L - 2; bit >= 0; bit--) {
+        if (bit > 0) { l_pre(s, c, 3 + L, (k * 2) & 255); l_pre(s, c, 3 + L, (k * 2 + 1) & 255); }
+        k = k * 2 + l_d(s, c, 3 + L, k & 255, (a >> bit) & 1);
+    }
     return sg ? -k : k;
 }
 
