@@ -53,6 +53,7 @@ FPC="ppca64 -n -Fu<rtl>" CC=aarch64-linux-gnu-gcc sh pas/plugin/build.sh out    
 
 `FPC` may carry its own options (units, `-n`); `FPCFLAGS` adds more.
 zpaq-std loads `codecs/pmpa.so` (`codecs\pmpa.dll`) next to its binary.
+The 32-bit one is `pmpa32` in `-sae:pmpa32:pmpa1`, unless renamed.
 
 ## Checked
 

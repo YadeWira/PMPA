@@ -31,6 +31,8 @@ also use several threads for one file.
 | `codecs/pmpa.dylib` | macOS |
 
 zpaq-std loads them from the `codecs` folder next to its binary.
+The name in `-sae:pmpa:pmpa1` is the file's, on 32-bit Windows too: there
+write `-sae:pmpa32:pmpa1`, or rename `pmpa32.dll` to `pmpa.dll`.
 
 ## Use
 
