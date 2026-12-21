@@ -87,7 +87,7 @@ sources are in `pas/plugin/zpaql/` (a subset of Python), compiled by
 `tools/zpaql/gen_pmpadec.py` with zpaqlc (from PJA, MIT) into
 `pas/plugin/pmpa1zpaql.inc`.
 
-**pmpa1 is frozen** from the first release that has it: its stream and its
+**pmpa1 is frozen** since PMPA 0.9.2: its stream and its
 decoder do not change. A better model is a new codec name, and pmpa1 stays
 in the plugin to read what it wrote.
 

@@ -28,7 +28,7 @@ One codec, index 0 of `zpaqstd_codecs_v1` (and `zpaqstd_codec_v1`), ABI 1:
   not verify: zpaq-std decodes every block.
 - The ZPAQL is handed out as `ZS_DATA_ZPAQL_ARGS` only; `ZS_DATA_ZPAQL` is
   NULL.
-- Once released, `pmpa1` is frozen: its stream, what it takes and its ZPAQL
+- `pmpa1` is frozen since PMPA 0.9.2: its stream, what it takes and its ZPAQL
   byte for byte. A change to any is a new codec name; `pmpa1` stays in the
   plugin to read.
 - The ZPAQL is compiled from `pas/plugin/zpaql/*.zl` by PJA's zpaqlc (pinned

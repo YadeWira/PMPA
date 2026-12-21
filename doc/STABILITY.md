@@ -70,7 +70,7 @@ ID of PMPA's own, and archives written with `03 7F 20` keep opening.
 
 ## The zpaq-std codecs
 
-One, `pmpa1` ([ZPAQSTD.md](ZPAQSTD.md)). From the first release that has it,
+One, `pmpa1` ([ZPAQSTD.md](ZPAQSTD.md)). Since 0.9.2, the first release that has it,
 its name keeps its stream, what it takes and its ZPAQL decoder byte for
 byte, forever: a change to any is a new name (never ending in z, o or 8),
 and `pmpa1` stays in the plugin to read.
