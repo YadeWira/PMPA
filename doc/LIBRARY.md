@@ -56,6 +56,19 @@ starts where it ends. A run PMPA does not take, that does not come back or
 that does not get smaller stays among the raw bytes; one longer than 256
 MiB is cut at a frame there and goes on as another.
 
+Since 0.9.1 a run also ends before a Layer III frame holding a Xing, Info
+or VBRI header, what LAME, ffmpeg and others write in a file's first frame
+and nowhere else. In a solid block the files of a folder follow one
+another, often with no tag between them, and a run that took several
+coded each file differently at each place it sat in it (the bands are
+counted from the run's start): a file copied twice no longer looked the
+same to LZMA2. Cut at each file's start, the copy gives the same run and
+the same stream again, and LZMA2 finds it. A set of 218 MP3 with 24
+duplicates (133.9 MB, from PJA's author): LZMA2 alone 100,699,035 B, 0.9.0's
+filter and LZMA2 109,059,003 (8% larger), now 84,610,095 (16% smaller than
+LZMA2 alone). The sets without copies: the same, or 0.02% larger (the
+corpus). Files with no such header still run together.
+
 ### The stream
 
 ```
@@ -132,7 +145,7 @@ what a newer PMPA would write (a `.pmpa` of format version 2, codec
 streams of versions 13 to 255, `PMPF` 02, records 03 to FE, a run record of
 a later codec stream): `PMPA_E_VERSION` every time; 64 MiB and 300,000 raw
 bytes in two records 02 and back, records 02 of 0 bytes or past 64 MiB
-refused. 255 checks on the repository's samples.
+refused, and a file twice in a row giving the same records twice. 257 checks on the repository's samples.
 
 ## The 7-Zip plugin
 

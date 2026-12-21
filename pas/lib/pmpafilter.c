@@ -154,6 +154,28 @@ static int follows(const uint8_t *p, size_t k, uint32_t key) {
   return 0;
 }
 
+/* whether the frame at p (len bytes) is a file's first: a Layer III frame
+   holding a Xing, Info or VBRI header (what LAME, ffmpeg and others write
+   there, and nowhere else). Since 0.9.1 a run ends before one: in a solid
+   block the files of a folder follow one another, often with no tag
+   between them, and a run that took several would code a file again
+   differently each time it sits at another place in it. Cut there, a file
+   copied twice gives the same run twice, the same stream, and the
+   archiver's own compressor finds the copy (a set of 218 MP3 with 24
+   copies: 8% larger than LZMA2 alone before, found by PJA's author). */
+static int file_start(const uint8_t *p, uint32_t len) {
+  uint32_t ver = (p[1] >> 3) & 3, mono = ((p[3] >> 6) & 3) == 3, crc = !(p[1] & 1);
+  uint32_t off;
+  if (((p[1] >> 1) & 3) != 1) return 0;                       /* Layer III only */
+  off = 4 + (crc ? 2 : 0) + (ver == 3 ? (mono ? 17 : 32) : (mono ? 9 : 17));
+  if (off + 4 <= len) {
+    const uint8_t *t = p + off;
+    if ((t[0] == 'X' && t[1] == 'i' && t[2] == 'n' && t[3] == 'g') ||
+        (t[0] == 'I' && t[1] == 'n' && t[2] == 'f' && t[3] == 'o')) return 1;
+  }
+  return 36 + 4 <= len && p[36] == 'V' && p[37] == 'B' && p[38] == 'R' && p[39] == 'I';
+}
+
 /* p[0..n): where a run may start (an ID3v2 tag, or a frame's header). Its
    length up to its last frame (and an ID3v1 tag after it), EXT_MORE if n
    bytes are not enough to tell and the input goes on, EXT_NOT if no run
@@ -187,6 +209,7 @@ static ptrdiff_t mpeg_extent(const uint8_t *p, size_t n, int eof, ext_t *x) {
       len = 0;
     }
     if (len && i + len > MAX_FILE) len = 0;  /* cut: the rest is another run */
+    if (len && x->frames && file_start(p + i, len)) len = 0;   /* another file's first frame */
     if (len && i + len < n) {                /* what follows it */
       int f = follows(p + i + len, n - i - len, x->frames ? x->key : key);
       if (f < 0 && !eof) return EXT_MORE;

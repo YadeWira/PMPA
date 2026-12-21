@@ -298,6 +298,29 @@ int main(int argc, char **argv) {
     free(b.d);
   }
   check(enc.n < alln, "filter: smaller", "");
+  {   /* a file twice in a row, no tag between: since 0.9.1 its second copy
+         starts a run of its own at its Xing/Info frame and gives the very
+         stream of the first, which the archiver's compressor then finds */
+    int found = 0;
+    for (int a = 1; a < argc && !found; a++) {
+      if (!strstr(argv[a], "l3_cbr128_44k_joint")) continue;
+      size_t n = 0;
+      unsigned char *d = slurp(argv[a], &n), *two = malloc(2 * n + 1);
+      if (!d || !two) break;
+      memcpy(two, d, n); memcpy(two + n, d, n);
+      src_t i1 = {d, n, 0, 1 << 20}, i2 = {two, 2 * n, 0, 1 << 20};
+      dst_t e1 = {0}, e2 = {0};
+      int ok = pmpa_filter_encode(rd, &i1, wr, &e1, 1) == PMPA_OK && pmpa_filter_encode(rd, &i2, wr, &e2, 1) == PMPA_OK;
+      /* the one file's records (past the magic, before the end) twice */
+      size_t body = e1.n > 6 ? e1.n - 6 : 0;
+      ok = ok && body > 0 && e2.n == 6 + 2 * body &&
+           memcmp(e2.d + 5, e1.d + 5, body) == 0 && memcmp(e2.d + 5 + body, e1.d + 5, body) == 0;
+      check(ok, "filter: a file twice in a row, the same records twice", argv[a]);
+      found = 1;
+      free(d); free(two); free(e1.d); free(e2.d);
+    }
+    check(found, "an MP3 with an Info frame for the copy check", "");
+  }
   /* the same stream on one thread: the same bytes */
   {
     src_t in = {all, alln, 0, 1 << 20};
