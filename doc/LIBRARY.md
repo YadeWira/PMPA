@@ -106,7 +106,7 @@ once, and no exception leaves the library: errors are return codes.
 
 | function | does |
 |---|---|
-| `pmpa_version()` | `"pmpa 0.9.0"` (`pmpa ` and the release) |
+| `pmpa_version()` | `"pmpa 0.9.1"` (`pmpa ` and the release) |
 | `pmpa_compress(in, size, &out, &out_size, threads)` | an MPEG audio file → a `.pmpa` (the command's format: size and BLAKE3 hash inside; no extension kept); `PMPA_E_NOT_TAKEN` for a file PMPA does not take or does not make smaller |
 | `pmpa_decompress(in, size, &out, &out_size, max_size, threads)` | a `.pmpa` → the original, checked against its size and hash; `PMPA_E_VERSION` for one a newer PMPA wrote |
 | `pmpa_filter_encode(read, ctx, write, ctx, threads)` | the filter: every byte read → its stream, written |
