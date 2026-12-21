@@ -92,15 +92,18 @@ jobs:
           V=${TAG#v}; P=${{ matrix.platform }}
           case $P in windows-*) EXE=.exe ;; *) EXE= ;; esac
           case $P in windows-*) LIB=pmpa.dll ;; macos-*) LIB=pmpa.dylib ;; *) LIB=pmpa.so ;; esac
-          D=pmpa-$V-$P; LIBP=pmpa-$V-lib-$P
-          mkdir -p dist "$D" "$LIBP"
+          D=pmpa-$V-$P; LIBP=pmpa-$V-lib-$P; ZSP=pmpa-$V-zpaqstd-$P
+          mkdir -p dist "$D" "$LIBP" "$ZSP"
           cp build/rel/pmpa$EXE README.md LICENSE NOTICE doc/CLI.md "$D/"
           # libpmpa: the C library and 7-Zip / 7-Zip-zstd plugin
           cp build/rel/lib/$LIB pas/lib/pmpa.h doc/LIBRARY.md LICENSE NOTICE "$LIBP/"
+          # the zpaq-std plugin
+          case $P in windows-x86) PLUG=pmpa32.dll ;; *) PLUG=$LIB ;; esac
+          cp build/rel/plug/$PLUG doc/ZPAQSTD.md LICENSE NOTICE "$ZSP/"
           # PPA's and PJA's codecs are inside (the covers' PNGs and JPEGs):
           # their licenses and notices, and those of the deflate libraries
           # PPA brings (zlib-ng's license is in PPA's NOTICE)
-          for d in "$D" "$LIBP"; do
+          for d in "$D" "$LIBP" "$ZSP"; do
             cp vendor/ppa/LICENSE "$d/LICENSE-PPA"
             cp vendor/ppa/NOTICE "$d/NOTICE-PPA"
             cp vendor/ppa/vendor/pja/LICENSE "$d/LICENSE-PJA"
@@ -109,7 +112,7 @@ jobs:
             cp vendor/ppa/vendor/zopfli/COPYING "$d/LICENSE-zopfli"
             cp vendor/ppa/vendor/zlib-ng/LICENSE.md "$d/LICENSE-zlib-ng"
           done
-          for d in "$D" "$LIBP"; do
+          for d in "$D" "$LIBP" "$ZSP"; do
             case $P in
               windows-*) 7z a -tzip -bso0 "dist/$d.zip" "$d" ;;
               macos-*) tar --uid 0 --gid 0 -czf "dist/$d.tar.gz" "$d" ;;
@@ -137,18 +140,22 @@ jobs:
           pattern: rel-*
           merge-multiple: true
           path: dist
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
       - name: Upload to the release
         run: |
           gh release view "$TAG" > /dev/null 2>&1 \
             || gh release create "$TAG" --verify-tag --title "PMPA ${TAG#v}" --notes "PMPA ${TAG#v}."
+          # the sources zpaq-std vendors, at the tag
+          (cd src && tools/zpaqstd_tarball.sh ../dist "$TAG")
           gh release upload "$TAG" dist/* --clobber
           mkdir all
           gh release download "$TAG" --dir all --pattern 'pmpa-*'
           (cd all && sha256sum pmpa-* > SHA256SUMS && cat SHA256SUMS)
           gh release upload "$TAG" all/SHA256SUMS --clobber
-      - uses: actions/checkout@v4
-        with:
-          path: src
       - name: The notes, from the wiki's Releases page
         run: |
           git clone -q --depth 1 "https://github.com/$GH_REPO.wiki.git" wiki

@@ -97,7 +97,8 @@ function SameStream(const a, b: TMpegHeader): Boolean;
 { the length of the ID3v2 tag at pos that fits before limit, or 0 }
 function ID3v2Length(const data: TBytes; pos, limit: Int64): Int64;
 
-procedure ScanMpeg(const data: TBytes; out S: TMpegScan);
+{ freeTries: the most places to look at, in all, for free-format lengths }
+procedure ScanMpeg(const data: TBytes; out S: TMpegScan; freeTries: Int64 = High(Int64));
 
 function SegmentKindName(k: TSegmentKind): string;
 function VersionName(v: TMpegVersion): string;
@@ -342,7 +343,7 @@ begin
             or ((n >= 1) and ((cur = audioEnd) or (ID3v2Length(data, cur, audioEnd) > 0)));
 end;
 
-procedure ScanMpeg(const data: TBytes; out S: TMpegScan);
+procedure ScanMpeg(const data: TBytes; out S: TMpegScan; freeTries: Int64);
 var
   tails: array[0..7] of TSegment;
   nTails, i, freeBytes, d, len: Integer;
@@ -373,8 +374,9 @@ begin
         { free format: each later header of the same stream gives a length
           to try, until one makes a run }
         q := pos + MinFrame(hd);
-        while (not found) and (q + 4 <= audioEnd) and (q - pos <= MPEG_MAX_FREE) do
+        while (not found) and (q + 4 <= audioEnd) and (q - pos <= MPEG_MAX_FREE) and (freeTries > 0) do
         begin
+          Dec(freeTries);
           if (data[q] = $FF) and DecodeHeader(HeaderAt(data, q), h2) and SameStream(hd, h2) then
           begin
             d := Integer(q - pos) - hd.padding * hd.slotBytes;

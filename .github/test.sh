@@ -112,7 +112,26 @@ else
   echo "7-Zip with the PMPA plugin: every sample back, $(wc -c < "$OUT/a.7z" | tr -d ' ') bytes"
 fi
 
+echo "== the zpaq-std plugin"
+sh pas/plugin/build.sh "$OUT/plug" > "$OUT/plug.log" 2>&1 || { cat "$OUT/plug.log"; echo "FAIL: the plugin did not build"; exit 1; }
+tail -1 "$OUT/plug.log"
+$FPC -O2 -Fupas -Fipas -Fuvendor/ppa/pas -Fivendor/ppa/pas -Fuvendor/ppa/vendor/pja/pas -Fivendor/ppa/vendor/pja/pas -Fo"$OUT/c" -FU"$OUT/t" -FE"$OUT/t" pas/tests/test_pmpa1.pas > "$OUT/fpc.log" 2>&1 \
+  || { cat "$OUT/fpc.log"; exit 1; }
+mkdir -p "$OUT/seg"
+"$OUT/t/test_pmpa1$EXE" -seg "$OUT/seg" $(find $SAMPLES tests/odd -type f | sort) || exit 1
+# every platform writes the same streams (the list goes into hash.txt)
+(cd "$OUT/seg" && $SHA * | sed 's/ [ *]/  /' | sort) > "$OUT/seg.txt"
+# the ZPAQL: its sources and pmpa1zpaql.inc agree, and it decodes every
+# sample. Its result does not depend on the platform: once, on Linux x64
+case "$(uname -sm) ${CC:-} $FPC" in
+  *-m32*|*i386*) ;;
+  "Linux x86_64"*)
+    python3 tools/zpaql/gen_pmpadec.py --check
+    python3 tools/zpaql/test_pmpadec.py "$OUT/seg" $(find $SAMPLES tests/odd -type f | sort) ;;
+esac
+
 echo "== the .pmpa files"
 (cd "$OUT/p" && $SHA * | sed 's/ [ *]/  /' | sort) > "$OUT/pmpa.txt"
-$SHA "$OUT/pmpa.txt" | cut -c1-64 > hash.txt
+cat "$OUT/pmpa.txt" "$OUT/seg.txt" > "$OUT/all.txt"
+$SHA "$OUT/all.txt" | cut -c1-64 > hash.txt
 echo "$(wc -l < "$OUT/pmpa.txt" | tr -d ' ') files, SHA-256 of their list: $(cat hash.txt)"

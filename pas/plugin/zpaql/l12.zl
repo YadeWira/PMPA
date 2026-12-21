@@ -1,0 +1,364 @@
+"""Layer I and II (pmpal12.pas, CodeL12Frame)."""
+
+LMIX = array(1120)        # 160 sets of 7
+AL = array(64)            # allocation: [channel][subband]
+SI2 = array(64)           # Layer II's scfsi
+SF2 = array(192)          # the scale factors: [channel][subband][3]
+SMP = array(2304)         # the samples: [channel][subband][36]
+LAL = array(64)           # the frame before's
+LSI2 = array(64)
+LSF2 = array(192)
+LSMP = array(2304)        # centred
+MIDS = array(64)
+CX = array(6)
+
+lay = 0
+ltab = 0
+sblim = 0
+lbound = 0
+qlev = 0
+qbits = 0
+
+
+def qclass(sb_, a):
+    """QClass: qlev and qbits"""
+    global qlev, qbits
+    if ltab < 2:
+        k = (sb_ > 2) + (sb_ > 10) + (sb_ > 22)
+    else:
+        k = 4 + (ltab == 4 and sb_ < 4)
+    k = TAB[T_CLS + k * 16 + a]
+    qlev = 0
+    qbits = k
+    if k < 3:
+        qlev = (2 << k) + 1
+        qbits = 5 + 2 * k + (k == 2)
+    if k > 16:
+        error()
+
+
+def allocbits(sb_):
+    if lay == 1:
+        return 4
+    if ltab < 2:
+        return 4 - (sb_ > 10) - (sb_ > 22)
+    if ltab < 4:
+        return 4 - (sb_ > 1)
+    return 4 - (sb_ > 3) - (sb_ > 10)
+
+
+def lval(n, sel):
+    """CodeL12Value: the contexts CX[0 .. 5)"""
+    node = 1
+    for i in range(n):
+        for j in range(5):
+            HS[j] = base(VT) + (hash2(hash2(CX[j], node), j + 1) & (VTN - 1))
+        HS[5] = base(VT) + (hash2(hash2(sel, node), 6) & (VTN - 1))
+        node = node * 2 + decide(6, base(LMIX) + sel * 7, 255)
+    return node - (1 << n)
+
+
+def h3(a, b, c):
+    return hash2(hash2(a, b), c)
+
+
+def ldec(id, prefix, ci):
+    k = (id * 256 + prefix + 1) * 2654435761
+    CX[5] = ci * 7919
+    for j in range(6):
+        HS[j] = base(VT) + ((CX[j] ^ k) & (VTN - 1))
+    if id > 3:
+        id = 3
+    return decide(6, base(LMIX) + (32 + ci * 4 + id) * 7, 255)
+
+
+def iabs(v):
+    if v >= SIGN:
+        return 0 - v
+    return v
+
+
+def slog(v):
+    if v == 0:
+        return 8
+    a = iabs(v)
+    b = bitlen(a - 1) + 1
+    if b > 8:
+        b = 8
+    if a == v:
+        return 8 + b
+    return 8 - b
+
+
+def min7(v):
+    v = iabs(v)
+    if v > 7:
+        return 7
+    return v
+
+
+def samples(ch, s, n, mid, top, ci):
+    """pmpac_samples"""
+    x = ch * 32 + s
+    p = base(SMP) + x * 36
+    l = base(LSMP) + x * 36
+    # the two before: the frame before's last ones
+    p1 = 0
+    p2 = 0
+    if LAL[x]:
+        p1 = H[l + n - 1]
+        p2 = H[l + n - 2]
+    mx = bitlen(top)
+    c4 = ch and AL[s]
+    i = 0
+    while i < n:
+        odd = 0
+        if qlev and i % 3 == 0:
+            odd = one(ONE_ODD)
+        if odd:
+            H[p + i] = field(qbits, F_ODD, 0)
+            H[p + i + 1] = NONE
+            H[p + i + 2] = NONE
+            i += 3
+            p1 = 0
+            p2 = 0
+        else:
+            xo = 99
+            if c4:
+                xo = SMP[s * 36 + i]
+                if xo == NONE:
+                    xo = 99
+                else:
+                    xo = slog(xo - MIDS[s])
+            a = slog(p1)
+            CX[0] = hash2(h3(ci, a, slog(p2)), 1)
+            CX[1] = hash2(h3(ci, slog(2 * p1 - p2), s >> 2), 2)
+            CX[2] = hash2(h3(ci, s, min7(p1)), min7(p2))
+            CX[3] = hash2(h3(ci, xo, a), 4)
+            CX[4] = hash2(h3(ci, SF2[x * 3 + i * 3 // n] >> 2, min7(p1)), 5)
+            k = 0
+            if ldec(0, 0, ci):
+                neg = ldec(1, 0, ci)
+                ll = 1
+                while ll < mx:
+                    if ldec(2, ll, ci) == 0:
+                        break
+                    ll += 1
+                k = 1
+                j = ll - 1
+                while j:
+                    k = k * 2 + ldec(3 + ll, k & 255, ci)
+                    j -= 1
+                if neg:
+                    k = 0 - k
+            p2 = p1
+            p1 = k
+            k += mid
+            if k > 2 * mid + 1 or (qlev and k >= qlev):
+                error()
+            H[p + i] = k
+            i += 1
+
+
+def l12frame(pos):
+    """CodeL12Frame"""
+    global lay, ltab, sblim, lbound, qlev, qbits, wn, wat, wleft, sb, lastsb
+    lastsb = NONE - 1
+    if one(ONE_L12) == 0:
+        # as bytes, order 0
+        for i in range(hlen - 4):
+            node = 1
+            while node < 256:
+                node = node * 2 + abit(base(AB) + B_BYTES + node, 60)
+            M[pos + 4 + i] = node
+        return
+    lay = hlay
+    lt = 0
+    sblim = 32
+    if lay == 2:
+        ltab = 4
+        if hver == 0:
+            b = hbr
+            if b == 0:
+                b = hlen * hrate // 144000
+            b = b // hch
+            if b < 49:
+                ltab = 2 + (hri == 2)
+            else:
+                ltab = b > 80 and hri != 1
+        sblim = 30 - 3 * (ltab == 0) - 22 * (ltab == 2) - 18 * (ltab == 3)
+        lt = ltab + 1
+    lc = lay * 8 + lt
+    lbound = 32
+    if hmode == 1:
+        lbound = 4 * (hext + 1)
+    if lbound > sblim:
+        lbound = sblim
+    fill(base(AL), 64, 0)
+    fill(base(SI2), 64, 0)
+    fill(base(SF2), 192, 0)
+    fill(base(SMP), 2304, 0)
+    cb = 0
+    # the allocation
+    for s in range(sblim):
+        nb = allocbits(s)
+        for ch in range(hch):
+            x = ch * 32 + s
+            if ch and s >= lbound:
+                AL[x] = AL[s]
+            else:
+                a = LAL[x]
+                e = 99
+                if s:
+                    e = AL[x - 1]
+                o = 99
+                if ch:
+                    o = AL[s]
+                CX[0] = h3(lc, s, a)
+                CX[1] = h3(lc, s, e)
+                CX[2] = h3(lc, s, o)
+                CX[3] = hash2(h3(lc, a, e), o)
+                CX[4] = h3(lc, s, 0)
+                AL[x] = lval(nb, 0)
+                cb += nb
+            a = AL[x]
+            if a:
+                if lay == 1:
+                    if a == 15:
+                        error()
+                    MIDS[x] = (1 << a) - 1
+                else:
+                    qclass(s, a)
+                    if qlev:
+                        MIDS[x] = qlev >> 1
+                    else:
+                        MIDS[x] = (1 << (qbits - 1)) - 1
+    if lay == 2:
+        for s in range(sblim):
+            for ch in range(hch):
+                x = ch * 32 + s
+                if AL[x]:
+                    e = 9
+                    if s:
+                        e = SI2[x - 1]
+                    CX[0] = h3(lc, s, LSI2[x])
+                    CX[1] = h3(lc, s, e)
+                    CX[2] = h3(lc, 100 + ch, e)
+                    CX[3] = hash2(h3(lc, LSI2[x], e), AL[x])
+                    CX[4] = h3(lc, s, AL[x])
+                    SI2[x] = lval(2, 1)
+                    cb += 2
+    # the scale factors
+    for s in range(sblim):
+        for ch in range(hch):
+            x = ch * 32 + s
+            if AL[x]:
+                for i in range(1 + 2 * (lay == 2)):
+                    k = SI2[x]
+                    f = x * 3 + i
+                    if i and (k == 2 or (k == 1 and i == 1) or (k == 3 and i == 2)):
+                        SF2[f] = SF2[f - 1]
+                    else:
+                        e = 99
+                        if i:
+                            e = SF2[f - 1]
+                        elif LAL[x]:
+                            e = LSF2[f + 2]
+                        a = 99
+                        if s:
+                            a = SF2[f - 3]
+                        o = 99
+                        if ch and AL[s]:
+                            o = SF2[s * 3 + i]
+                        CX[0] = h3(lc, s, e)
+                        CX[1] = h3(lc, a, e)
+                        CX[2] = h3(lc, s, o)
+                        CX[3] = hash2(h3(lc, e, o), i)
+                        CX[4] = hash2(h3(lc, s, a), i)
+                        SF2[f] = lval(6, 2)
+    # the samples
+    n = 36
+    if lay == 1:
+        n = 12
+    for s in range(sblim):
+        for ch in range(hch):
+            x = ch * 32 + s
+            if ch and s >= lbound:
+                for i in range(36):
+                    SMP[x * 36 + i] = SMP[s * 36 + i]
+            elif AL[x]:
+                mid = MIDS[x]
+                if lay == 1:
+                    qlev = 0
+                    samples(ch, s, n, mid, mid + 1, 16 + AL[x])
+                else:
+                    qclass(s, AL[x])
+                    if qlev:
+                        samples(ch, s, n, mid, mid, qlev >> 2)
+                    else:
+                        samples(ch, s, n, mid, mid + 1, qbits)
+    # the frame's bits (WriteL12)
+    wn = 0
+    sb = 0
+    wat = pos + 4 + hcrc
+    wleft = hlen - 4 - hcrc
+    for s in range(sblim):
+        for ch in range(hch):
+            if ch == 0 or s < lbound:
+                put(AL[ch * 32 + s], allocbits(s))
+    if lay == 2:
+        for s in range(sblim):
+            for ch in range(hch):
+                if AL[ch * 32 + s]:
+                    put(SI2[ch * 32 + s], 2)
+    for s in range(sblim):
+        for ch in range(hch):
+            x = ch * 32 + s
+            if AL[x]:
+                k = SI2[x]
+                put(SF2[x * 3], 6)
+                if lay == 2:
+                    if k == 0 or k == 3:
+                        put(SF2[x * 3 + 1], 6)
+                    if k < 2:
+                        put(SF2[x * 3 + 2], 6)
+    i = 0
+    while i < n:
+        for s in range(sblim):
+            for ch in range(hch):
+                x = ch * 32 + s
+                a = AL[x]
+                if a and (ch == 0 or s < lbound):
+                    f = x * 36 + i
+                    if lay == 1:
+                        put(SMP[f], a + 1)
+                    else:
+                        qclass(s, a)
+                        if qlev:
+                            a = SMP[f]
+                            if SMP[f + 1] != NONE:
+                                a += qlev * (SMP[f + 1] + qlev * SMP[f + 2])
+                            put(a, qbits)
+                        else:
+                            for j in range(3):
+                                put(SMP[f + j], qbits)
+        i += 1 + 2 * (lay == 2)
+    # the next frame's contexts
+    for i in range(64):
+        LAL[i] = AL[i]
+        LSI2[i] = SI2[i]
+        for j in range(36):
+            k = SMP[i * 36 + j]
+            if AL[i] == 0 or k == NONE:
+                k = 0
+            else:
+                k -= MIDS[i]
+            LSMP[i * 36 + j] = k
+    for i in range(192):
+        LSF2[i] = SF2[i]
+    # what the CRC covers may end in the byte being written
+    M[wat] = wacc << (8 - wn)
+    crc(pos, pos + 6, cb)
+    lastsb = NONE - 1
+    bits((hlen - 4 - hcrc) * 8 - sb, 1)
+    lastsb = NONE - 1

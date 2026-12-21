@@ -1,0 +1,195 @@
+"""PMPA's model pieces for ZPAQL (pmpaarith.pas, pmpamodel.pas): the
+arithmetic decoder, counters, hashes, mixers, and the byte model.  Every
+number is a 32-bit word; a signed one is kept in two's complement, and an
+arithmetic shift by n is ((v + 2^31) >> n) - 2^(31 - n).
+
+A counter (TCounter, TAdaptiveBit) is a word of H: its probability in the
+high 16 bits, how many updates in the low ones.
+"""
+
+NONE = 4294967295
+SIGN = 2147483648
+WMAX = 524288             # pmpamodel's W_MAX
+VTN = 1048576             # the hashed counters (V_TABLE_BITS)
+
+SQPT = table([1, 2, 3, 6, 10, 16, 27, 45, 73, 120, 194, 310, 488, 747, 1101, 1546, 2047,
+              2549, 2994, 3348, 3607, 3785, 3901, 3975, 4022, 4050, 4068, 4079, 4085, 4089,
+              4092, 4093, 4094])
+SQ = array(4095)          # squash of -2047 .. 2047
+STR = array(4096)         # stretch
+RC = array(256)           # pmpamodel's RECIP
+RA = array(256)           # pmpaarith's RECIPROCAL
+VT = array(1048576)
+HS = array(12)            # a decision's counters (places in H)
+X = array(12)             # and their stretched probabilities
+BMIX = array(48)          # the byte model's weights
+
+x1 = 0
+x2 = 0
+xx = 0
+ap = 0
+aend = 0
+ob = 0                    # where in M the output starts
+
+
+def cminit():
+    d = 0
+    for k in range(4095):
+        i = (k + 1) >> 7
+        w = (k + 1) & 127
+        v = (SQPT[i] * (128 - w) + SQPT[i + 1] * w + 64) >> 7
+        SQ[k] = v
+    for k in range(4096):
+        while d < 4094 and SQ[d] < k:
+            d += 1
+        STR[k] = d - 2047
+    for k in range(256):
+        w = 2 * k + 3
+        RC[k] = (2048 + (w >> 1)) // w
+        RA[k] = (131072 + (w >> 1)) // w
+
+
+def fill(a, n, v):
+    while n:
+        H[a] = v
+        a += 1
+        n -= 1
+
+
+def squash(d):
+    d += 2047
+    if d < 4095:
+        return SQ[d]
+    if d < SIGN:
+        return 4095
+    return 1
+
+
+def decode(p):
+    """TArithDecoder.Decode: p = P(1) in 16 bits"""
+    global x1, x2, xx, ap
+    if p == 0:
+        p = 1
+    r = x2 - x1
+    xm = x1 + (r >> 16) * p + (((r & 65535) * p) >> 16)
+    if xx <= xm:
+        bit = 1
+        x2 = xm
+    else:
+        bit = 0
+        x1 = xm + 1
+    while ((x1 ^ x2) >> 24) == 0:
+        x1 = x1 << 8
+        x2 = (x2 << 8) | 255
+        xx = xx << 8
+        if ap < aend:
+            xx = xx | M[ap]
+        ap += 1
+    return bit
+
+
+def dinit(first, last):
+    global x1, x2, xx, ap, aend
+    x1 = 0
+    x2 = NONE
+    xx = 0
+    ap = first
+    aend = last
+    for k in range(4):
+        xx = xx << 8
+        if ap < aend:
+            xx = xx | M[ap]
+        ap += 1
+
+
+def abit(t, lim):
+    """TModel.Bit: one adaptive bit"""
+    v = H[t]
+    p = v >> 16
+    n = v & 65535
+    bit = decode(p)
+    if bit:
+        p += ((65535 - p) * RA[n]) >> 16
+    else:
+        p -= ((p - 1) * RA[n]) >> 16
+    if n < lim:
+        n += 1
+    H[t] = p << 16 | n
+    return bit
+
+
+def upd(t, bit, lim):
+    """CounterUpdate"""
+    v = H[t]
+    n = v & 65535
+    if bit:
+        v += ((65535 - (v >> 16)) * RC[n]) >> 10 << 16
+    else:
+        v -= ((v >> 16) * RC[n] + 1023) >> 10 << 16
+    if n < lim:
+        v += 1
+    H[t] = v
+
+
+def decide(n, w, lim):
+    """the counters HS[0 .. n) and a bias mixed by the weights at H[w]"""
+    s = 0 - 32768 * (n + 1)
+    X[n] = 256
+    for i in range(n):
+        X[i] = STR[H[HS[i]] >> 20]
+    for i in range(n + 1):
+        s += (X[i] * H[w + i] + SIGN) >> 16
+    pr = squash(s)
+    bit = decode(pr << 4)
+    e = ((bit << 12) - pr) * 6
+    for i in range(n + 1):
+        v = H[w + i] + ((X[i] * e + SIGN) >> 14) + (WMAX - 131072)
+        if v > 2 * WMAX:
+            if v < SIGN:
+                v = 2 * WMAX
+            else:
+                v = 0
+        H[w + i] = v - WMAX
+    for i in range(n):
+        upd(HS[i], bit, lim)
+    return bit
+
+
+def hash2(a, b):
+    h = (a * 2654435761) ^ (b * 2246822519)
+    h = (h ^ (h >> 15)) * 3266489917
+    return h ^ (h >> 13)
+
+
+def hc(i, a, b, c, d):
+    """HS[i] := the counter of Hash4(a, b, c, d)"""
+    HS[i] = base(VT) + (hash2(hash2(hash2(a, b), c), d) & (VTN - 1))
+
+
+def bytes10(at, n):
+    """CodeBytes10: n bytes at M[at], after the ones before them"""
+    h = 0
+    i = at - 4
+    while i != at:
+        h = h << 8
+        if i >= ob and i < at:
+            h = h | M[i]
+        i += 1
+    while n:
+        node = 1
+        for k in range(8):
+            hc(0, 30, node, 0, 0)
+            hc(1, 31, node, h & 255, 0)
+            hc(2, 32, node, h & 65535, 0)
+            hc(3, 33, node, h & 16777215, 0)
+            hc(4, 34, node, h, 0)
+            node = node * 2 + decide(5, base(BMIX) + k * 6, 255)
+        M[at] = node
+        h = h << 8 | (node & 255)
+        at += 1
+        n -= 1
+
+
+def vtinit():
+    fill(base(VT), VTN, SIGN)
+    fill(base(BMIX), 48, 6000)

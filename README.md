@@ -190,9 +190,11 @@ uncut. On a set of 13 MP3 and a PDF of 95 JPEG (79.5 MB): 53.50 MB either
 way (before, 57.8 MB with PMPA first and 54.2 MB with PJA first). With an
 older plugin on either side, put PJA first.
 
-**[zpaq-std](https://github.com/YadeWira/zpaq-std)**: not yet; a plugin
-whose blocks any zpaq extracts is planned, as PJA and PPA have them
-([zpaq-std plugin][wPlugin]).
+**[zpaq-std](https://github.com/YadeWira/zpaq-std)**: the plugin's codec
+`pmpa1` recompresses the MPEG audio files of an archive (`-sae:pmpa:pmpa1`),
+and every block carries its decoder in ZPAQL, so any zpaq extracts them
+without the plugin ([doc/ZPAQSTD.md](doc/ZPAQSTD.md),
+[zpaq-std plugin][wPlugin]).
 
 ## Reporting a bug
 

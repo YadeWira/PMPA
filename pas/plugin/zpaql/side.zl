@@ -1,0 +1,595 @@
+"""What the frames are made of (pmpampeg.pas, pmpal3.pas and the structure
+in pmpacodec.pas): headers, fields, the bit writer, the side information,
+the scalefactors.
+
+A run's slot stream is only ever written forward: the writer walks the
+frames' slots by their headers, already in M."""
+
+B_KIND = 0                # places in AB: 7 * 8
+B_HEAD = 56               # 32 * 4
+B_FREE = 184              # 16, and one more: the same length as before
+B_LENB = 201              # 64
+B_LENL = 265              # 63
+B_ONE = 328               # the lone ones below
+B_BYTES = 340             # 256
+B_SLOT = 596              # 2 * 256
+B_FIELD = 1108            # 27 * 2048
+AB = array(56404)
+ONE_CRC = 328
+ONE_RUN = 329
+ONE_MAP = 330
+ONE_TAIL = 331
+ONE_MOD = 332
+ONE_L12 = 333
+ONE_ODD = 334
+
+F_PRIV = 1
+F_SCFSI = 2
+F_PART23 = 3
+F_BIGV = 4
+F_GAIN = 5
+F_SFC = 6
+F_WS = 7
+F_BT = 8
+F_MIX = 9
+F_TAB = 10
+F_SUBG = 13
+F_R0 = 14
+F_R1 = 15
+F_PRE = 16
+F_SFS = 17
+F_C1 = 18
+F_CRC = 19
+F_TAIL = 21
+F_ODD = 22
+F_MDBD = 25
+
+# a granule's side information: GW words
+GW = 18
+G_P23 = 0
+G_BIGV = 1
+G_GAIN = 2
+G_SFC = 3
+G_WS = 4
+G_BT = 5
+G_MIX = 6
+G_TAB = 7                 # 3
+G_SUB = 10                # 3
+G_R0 = 13
+G_R1 = 14
+G_PRE = 15
+G_SFS = 16
+G_C1 = 17
+
+TAB = array(T_SIZE)       # the tables, unpacked at the start
+GI = array(72)            # this frame's: [granule][channel]
+LSI = array(72)           # the frame before's
+LGI = array(36)           # each channel's last granule whole (lastGi)
+SCFSI = array(8)          # [channel][group], this frame's and the one before's
+LP23 = array(2)
+SCF = array(128)          # [channel][place]
+LSCF = array(384)         # [channel][kind][place]: the last of its kind
+LSCF2 = array(384)        # and the one before
+LSTEP = array(384)
+LGAIN = array(2)
+LFILL = array(4096)
+FMIX = array(48)
+SMIX = array(80)
+
+prevkind = 6
+lasthead = 0
+freelen = 0
+# the header hparse read
+hver = 0                  # 0 MPEG-1, 1 MPEG-2, 2 MPEG-2.5
+hlay = 0
+hcrc = 0                  # 2 bytes of it, or 0
+hri = 0                   # the sample rate's index
+hrate = 0
+hmode = 0
+hext = 0
+hch = 0
+hbr = 0                   # kbit/s
+hsi = 0                   # the side information's bytes
+hlen = 0                  # the frame's
+# the bit writer
+wacc = 0
+wn = 0
+wat = 0                   # where the next byte goes
+wleft = 0                 # how many there are before the next frame
+wnext = 0                 # the next frame of the run
+wend = 0                  # the end of the frames known
+sb = 0                    # bits written of the run's slot stream
+hist = 1
+lastsb = 4294967294       # lastSlotBit
+privb = 0                 # privateBits
+lastmdb = 0
+lastngr = 0
+lastnch = 0
+fillen = 0
+ngr = 0
+lkind = 0                 # ScfLayout's
+ln = 0
+LW = array(64)
+LP = array(64)
+
+
+def hparse(h):
+    """DecodeHeader and FrameLength; 0 if it is not a header"""
+    global hver, hlay, hcrc, hri, hrate, hmode, hext, hch, hbr, hsi, hlen
+    v = (h >> 19) & 3
+    hver = 3 - v
+    if v == 0:
+        hver = 2
+    hlay = 4 - ((h >> 17) & 3)
+    hcrc = ((h >> 15) & 2) ^ 2
+    bi = (h >> 12) & 15
+    hri = (h >> 10) & 3
+    if (h >> 21) != 2047 or v == 1 or hlay == 4 or bi == 15 or hri == 3:
+        error()
+    hmode = (h >> 6) & 3
+    hext = (h >> 4) & 3
+    hch = 2 - (hmode == 3)
+    r = hlay - 1
+    if hver:
+        r = 4 - (hlay == 1)
+    hbr = TAB[T_BITR + r * 15 + bi] * 8
+    hrate = (44100 + 3900 * hri - 19900 * (hri == 2)) >> hver
+    s = 144000
+    hsi = 0
+    if hlay == 3:
+        hsi = 32 - 15 * (hch == 1)
+        if hver:
+            s = 72000
+            hsi = 17 - 8 * (hch == 1)
+    pad = (h >> 9) & 1
+    if hlay == 1:
+        hlen = (12000 * hbr // hrate + pad) * 4
+        if bi == 0:
+            hlen = freelen + pad * 4
+    else:
+        hlen = s * hbr // hrate + pad
+        if bi == 0:
+            hlen = freelen + pad
+    return bi
+
+
+def be32(at):
+    return M[at] << 24 | M[at + 1] << 16 | M[at + 2] << 8 | M[at + 3]
+
+
+def putbyte(c):
+    """the writer's next whole byte"""
+    global wat, wleft, wnext
+    while wleft == 0:
+        if wnext >= wend:
+            error()
+        hparse(be32(wnext))
+        wat = wnext + 4 + hcrc + hsi
+        wnext += hlen
+        wleft = wnext - wat
+        hparse(lasthead)          # the frame being read again
+    M[wat] = c
+    wat += 1
+    wleft -= 1
+
+
+def put(v, n):
+    """n bits (24 at most), most significant first"""
+    global wacc, wn, sb
+    sb += n
+    wacc = wacc << n | v
+    wn += n
+    while wn > 7:
+        wn -= 8
+        putbyte(wacc >> wn)
+
+
+def field(nbits, fid, prev):
+    """CodeField"""
+    node = 1
+    same = 1
+    r = 0
+    i = nbits
+    while i:
+        i -= 1
+        pb = (prev >> i) & 1
+        c = node
+        if c > 255:
+            c = 256 + i
+        b = abit(base(AB) + B_FIELD + ((fid * 512 + c) * 2 + pb) * 2 + same, 127)
+        r = r * 2 + b
+        if node < 256:
+            node = node * 2 + b
+        if b != pb:
+            same = 0
+    return r
+
+
+def one(k):
+    return abit(base(AB) + k, 127)
+
+
+def tree(t, n):
+    """n bits, each by the ones before, in the adaptive bits at AB[t]"""
+    node = 1
+    i = n
+    while i:
+        node = node * 2 + abit(base(AB) + t + node, 127)
+        i -= 1
+    return node - (1 << n)
+
+
+def length():
+    """CodeLength"""
+    n = tree(B_LENB, 6)
+    if n == 0 or n > 31:
+        error()
+    r = 1
+    i = n - 1
+    while i:
+        i -= 1
+        r = r * 2 + abit(base(AB) + B_LENL + i, 127)
+    return r
+
+
+def header():
+    """CodeHeader"""
+    global lasthead
+    r = 0
+    same = 1
+    i = 32
+    while i:
+        i -= 1
+        l = (lasthead >> i) & 1
+        b = abit(base(AB) + B_HEAD + (i * 2 + l) * 2 + same, 127)
+        r = r << 1 | b
+        if b != l:
+            same = 0
+    lasthead = r
+    return r
+
+
+def free():
+    """CodeFree"""
+    global freelen
+    if one(B_FREE + 16):
+        return
+    r = 0
+    i = 16
+    while i:
+        i -= 1
+        r = r * 2 + abit(base(AB) + B_FREE + i, 127)
+    freelen = r
+
+
+def bits(n, cls):
+    """CodeSlotBits: n bits as they are, by the ones of their byte so far"""
+    global hist, lastsb
+    while n:
+        if (sb & 7) == 0 or sb != lastsb + 1:
+            hist = 1
+        lastsb = sb
+        b = abit(base(AB) + B_SLOT + cls * 256 + hist, 60)
+        put(b, 1)
+        hist = hist * 2 + b
+        n -= 1
+
+
+def filler(n):
+    """CodeFiller"""
+    global fillen, lastsb
+    h = 0
+    for i in range(n):
+        pb = 0
+        if i < fillen:
+            pb = 1 + LFILL[i]
+        p = i
+        if p > 4095:
+            p = 4095
+        q = i
+        if q > 1023:
+            q = 1023
+        hc(0, 20, q, h & 255, 0)
+        if q > 15:
+            q = 15
+        hc(1, 21, h & 65535, q, 0)
+        hc(2, 22, p, pb, h & 3)
+        hc(3, 23, h & 16777215, 0, 0)
+        hc(4, 24, i & 7, h & 255, pb)
+        b = decide(5, base(FMIX) + ((i > 63) + 2 * (i > 511) + 4 * (pb > 0)) * 6, 255)
+        put(b, 1)
+        if i < 4096:
+            LFILL[i] = b
+        h = h << 1 | b
+    fillen = n
+    if n > 4096:
+        fillen = 4096
+    lastsb = sb - 1
+
+
+def crc16(h, at, n):
+    """MpegCrc: the header's last 16 bits, then n bits from M[at]"""
+    c = 65535
+    i = 0
+    while i < n + 16:
+        if i < 16:
+            b = h >> (15 - i)
+        else:
+            k = i - 16
+            b = M[at + (k >> 3)] >> (7 - (k & 7))
+        t = (c >> 15) ^ b
+        c = (c << 1) & 65535
+        if t & 1:
+            c = c ^ 32773
+        i += 1
+    return c
+
+
+def crc(pos, at, n):
+    """CodeCrc: the CRC of the frame at pos over n bits from at"""
+    if hcrc:
+        c = crc16(be32(pos), at, n)
+        if one(ONE_CRC) == 0:
+            c = field(16, F_CRC, c)
+        M[pos + 4] = c >> 8
+        M[pos + 5] = c
+
+
+def clamp(v, top):
+    if v >= SIGN:
+        return 0
+    if v > top:
+        return top
+    return v
+
+
+def deferred(g, c):
+    """CodeDeferred: what a granule that is not modelled says; and lastGi"""
+    l = base(LGI) + c * GW
+    H[g + G_BIGV] = field(9, F_BIGV, H[l + G_BIGV])
+    for i in range(3 - H[g + G_WS]):
+        H[g + G_TAB + i] = field(5, F_TAB + i, H[l + G_TAB + i])
+    if H[g + G_WS] == 0:
+        H[g + G_R0] = field(4, F_R0, H[l + G_R0])
+        H[g + G_R1] = field(3, F_R1, H[l + G_R1])
+    H[g + G_C1] = field(1, F_C1, H[l + G_C1])
+    keepgi(g, c)
+    p = field(12, F_PART23, LP23[c])
+    LP23[c] = p
+    H[g + G_P23] = p
+
+
+def keepgi(g, c):
+    for i in range(GW):
+        LGI[c * GW + i] = H[g + i]
+
+
+def sideinfo(pred):
+    """CodeSideInfo, version 10's; returns main_data_begin"""
+    global privb, lastmdb, lastngr, lastnch, ngr
+    lsf = hver > 0
+    ngr = 2 - lsf
+    lastmdb = field(9 - lsf, F_MDBD, lastmdb)
+    mdb = (pred - lastmdb) & (511 >> lsf)
+    if lsf:
+        privb = field(hch, F_PRIV, privb)
+    else:
+        privb = field(7 - 2 * hch, F_PRIV, privb)
+        for i in range(hch * 4):
+            SCFSI[i] = field(1, F_SCFSI, SCFSI[i])
+    fill(base(GI), 72, 0)
+    for g in range(ngr):
+        for c in range(hch):
+            q = base(GI) + (g * 2 + c) * GW
+            # the same channel's granule before (LSI's last 36 words when
+            # there is none: zeros)
+            p = q - 2 * GW
+            if g == 0:
+                p = base(ZGI)
+                if c < lastnch:
+                    p = base(LSI) + ((lastngr - 1) * 2 + c) * GW
+            r = H[p + G_GAIN]
+            if c:
+                r = clamp(r + H[q - GW + G_GAIN] - H[p0 + G_GAIN], 255)
+            p0 = p
+            H[q + G_GAIN] = field(8, F_GAIN, r)
+            H[q + G_SFC] = field(4 + 5 * lsf, F_SFC, H[p + G_SFC])
+            w = field(1, F_WS, H[p + G_WS])
+            H[q + G_WS] = w
+            if w:
+                H[q + G_BT] = field(2, F_BT, H[p + G_BT])
+                H[q + G_MIX] = field(1, F_MIX, H[p + G_MIX])
+                for i in range(3):
+                    H[q + G_SUB + i] = field(3, F_SUBG, H[p + G_SUB + i])
+            if lsf == 0:
+                H[q + G_PRE] = field(1, F_PRE, H[p + G_PRE])
+            H[q + G_SFS] = field(1, F_SFS, H[p + G_SFS])
+    for i in range(72):
+        LSI[i] = GI[i]
+    lastngr = ngr
+    lastnch = hch
+    return mdb
+
+
+ZGI = array(18)
+
+
+def writeside(at, mdb):
+    """WriteSideInfo, at M[at]: the writer is lent for it"""
+    global wacc, wn, wat, wleft, sb
+    a0 = wacc
+    n0 = wn
+    t0 = wat
+    l0 = wleft
+    s0 = sb
+    wn = 0
+    wat = at
+    wleft = hsi
+    if hver:
+        put(mdb, 8)
+        put(privb, hch)
+    else:
+        put(mdb, 9)
+        put(privb, 7 - 2 * hch)
+        for i in range(hch * 4):
+            put(SCFSI[i], 1)
+    for g in range(ngr):
+        for c in range(hch):
+            q = base(GI) + (g * 2 + c) * GW
+            put(H[q], 12)
+            put(H[q + G_BIGV], 9)
+            put(H[q + G_GAIN], 8)
+            put(H[q + G_SFC], 4 + 5 * (hver > 0))
+            w = H[q + G_WS]
+            put(w, 1)
+            if w:
+                put(H[q + G_BT], 2)
+                put(H[q + G_MIX], 1)
+            for i in range(3 - w):
+                put(H[q + G_TAB + i], 5)
+            if w:
+                for i in range(3):
+                    put(H[q + G_SUB + i], 3)
+            else:
+                put(H[q + G_R0], 4)
+                put(H[q + G_R1], 3)
+            if hver == 0:
+                put(H[q + G_PRE], 1)
+            put(H[q + G_SFS], 1)
+            put(H[q + G_C1], 1)
+    wacc = a0
+    wn = n0
+    wat = t0
+    wleft = l0
+    sb = s0
+
+
+def layout(q, g, c):
+    """ScfLayout: LW (widths) and LP (places); returns Part2Bits"""
+    global lkind, ln
+    s = H[q + G_SFC]
+    lkind = 0
+    if H[q + G_BT] == 2:
+        lkind = 1 + H[q + G_MIX]
+    n = 0
+    t = 0
+    if hver == 0:
+        w1 = TAB[T_SLEN + s * 2]
+        w2 = TAB[T_SLEN + s * 2 + 1]
+        m = 21
+        h = 11
+        if lkind:
+            m = 37 - lkind
+            h = 19 - lkind
+        for i in range(m):
+            w = w1
+            if i >= h:
+                w = w2
+            k = 0
+            if lkind == 0 and g:
+                k = SCFSI[c * 4 + (i > 5) + (i > 10) + (i > 15)]
+            if k == 0:
+                LW[n] = w
+                LP[n] = i
+                n += 1
+                t += w
+    else:
+        d = 0
+        if c == 1 and hmode == 1 and (hext & 1):
+            s = s >> 1
+            if s < 180:
+                a = s // 36
+                b = s % 36 // 6
+                e = s % 6
+                k = 3
+            elif s < 244:
+                s -= 180
+                a = s >> 4
+                b = (s >> 2) & 3
+                e = s & 3
+                k = 4
+            else:
+                s -= 244
+                a = s // 3
+                b = s % 3
+                e = 0
+                k = 5
+        elif s < 400:
+            a = s // 80
+            b = (s >> 4) % 5
+            e = (s >> 2) & 3
+            d = s & 3
+            k = 0
+        elif s < 500:
+            s -= 400
+            a = s // 20
+            b = (s >> 2) % 5
+            e = s & 3
+            k = 1
+        else:
+            s -= 500
+            a = s // 3
+            b = s % 3
+            e = 0
+            k = 2
+        k = T_NSFB + (k * 3 + lkind) * 4
+        for i in range(4):
+            for j in range(TAB[k + i]):
+                LW[n] = a
+                LP[n] = n
+                n += 1
+                t += a
+            a = b
+            b = e
+            e = d
+    ln = n
+    return t
+
+
+def scalefactors(q, c):
+    """CodeScalefactors: read as values, written as bits"""
+    gain = H[q + G_GAIN]
+    mult = 2 + 2 * H[q + G_SFS]
+    pq = NONE
+    dg = clamp(gain - LGAIN[c] + 8, 16)
+    for j in range(ln):
+        w = LW[j]
+        pl = LP[j]
+        t = (c * 3 + lkind) * 64
+        l = t + pl
+        ps = LSCF[l]
+        val = 0
+        if w:
+            top = (1 << w) - 1
+            sp = gain - LSTEP[l]
+            if sp >= SIGN:
+                sp = 0
+            sp = clamp(sp // mult, top)
+            po = 0
+            if c:
+                po = SCF[pl] + 1
+            tr = NONE
+            if j:
+                tr = clamp(pq + ps - LSCF2[t + LP[j - 1]], top)
+            node = 1
+            k = lkind * 64 + pl
+            for i in range(w):
+                m = w * 1024 + node
+                hc(0, 10, k, w, node)
+                hc(1, 11, m, ps + 1, lkind)
+                hc(2, 12, k, node, pq + 1)
+                hc(3, 13, m, po, ps + 1)
+                hc(4, 15, m, sp, lkind)
+                hc(5, 16, k, node, sp * 64 + ps)
+                hc(6, 17, m, dg, ps + 1)
+                hc(7, 18, m, tr + 1, ps + 1)
+                hc(8, 19, k, node, (LSCF2[l] + 1) * 64 + ps + 1)
+                node = node * 2 + decide(9, base(SMIX) + w * 10, 255)
+            val = node - top - 1
+            put(val, w)
+        SCF[c * 64 + pl] = val
+        LSCF2[l] = ps
+        LSCF[l] = val
+        LSTEP[l] = gain - mult * val
+        pq = val
+    LGAIN[c] = gain

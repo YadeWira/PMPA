@@ -148,6 +148,26 @@ var
 function EncodeAs(const d: TBytes; ver: Integer): TBytes;
 function DecodeStatusName(st: TDecodeStatus): string;
 
+const
+  { pmpa1 (zpaq-std's codec, doc/ZPAQSTD.md): the largest input
+    (a file, and zpaq-std's list of its fragments), the largest file, and the
+    stream's header: log2 of the M bytes its ZPAQL decoder needs }
+  PMPA1_MAX = 1 shl 26;
+  PMPA1_MAX_FILE = PMPA1_MAX - 1 shl 20;
+  PMPA1_HEADER = 1;
+  PMPA1_VER = 12;       { frozen with the codec's name, as its ZPAQL is }
+{ pmpa1's stream of d, not verified: stream version 12's coder with one band
+  and the ID3v2 tags as bytes (a ZPAQL program holds neither PJA nor PPA);
+  False if d is empty or too large. A file it does not make
+  smaller is a stream all the same: zpaq-std keeps what wins }
+function Pmpa1Encode(const d: TBytes; out s: TBytes): Boolean;
+{ whether pmpa1 takes a file, by its bytes: 1 if it is MPEG audio (a run
+  starts in the first 64 KB after its ID3v2 tags, and frames are at least
+  half of what is not such a tag), 2 if it is but is too large, else 0 }
+function Pmpa1Takes(p: PByte; n: Int64): Integer;
+{ and back, exactly total bytes; False if the stream is damaged }
+function Pmpa1Decode(const s: TBytes; total: Int64; out d: TBytes): Boolean;
+
 {$ifdef PMPA_COSTS}
 const
   COST_NAMES: array[0..35] of string = ('structure', 'other bytes', 'side info', 'filler',
@@ -204,6 +224,7 @@ type
   TModel = record
     decoding: Boolean;
     ver: Integer;           { the stream's version }
+    plain: Boolean;         { pmpa1: tags as bytes, covers and all }
     bandStart: Int64;       { where the band being coded starts (0 before version 7) }
     enc: TArithEncoder;
     dec: TArithDecoder;
@@ -285,7 +306,7 @@ type
 procedure TModel.Init(isDecoding: Boolean);
 var i, j, k, l: Integer;
 begin
-  decoding := isDecoding;
+  decoding := isDecoding; plain := False;
   for i := 0 to KIND_START do for j := 1 to 7 do kinds[i, j].Init;
   for i := 0 to 31 do for j := 0 to 1 do for k := 0 to 1 do header[i, j, k].Init;
   freeSame.Init;
@@ -2164,7 +2185,11 @@ begin
           goesOn := Ord((i + 1 < scan.count) and (scan.segments[i + 1].offset < total)
             and (scan.segments[i + 1].kind = skFrame)
             and DecodeHeader(HeaderAt(d, scan.segments[i + 1].offset), hn)
-            and (hn.layer = 3) and SameStream(run.first, hn));
+            and (hn.layer = 3) and SameStream(run.first, hn)
+            { pmpa1: one free-format length a run, so that the ZPAQL finds
+              each frame's slots from its header alone }
+            and not (m.plain and (hn.bitrateIndex = 0) and
+              (scan.segments[i + 1].length - hn.padding <> freeLen)));
         Part(0);
         inRun := m.Bit(goesOn, m.runGoesOn, LIMIT_STRUCT) = 1;
         Part(3);
@@ -2192,7 +2217,7 @@ begin
       len := CodeLength(m, len);
       if (len < 1) or (len > total - pos) then Exit;
       Part(1);
-      if (ver >= 8) and (TSegmentKind(kind) = skID3v2) then
+      if (ver >= 8) and (TSegmentKind(kind) = skID3v2) and not m.plain then
       begin
         if not CodeTag(m, d, pos, len) then Exit;
       end
@@ -2562,6 +2587,118 @@ begin
     Exit(esNotBack);
   end;
   Result := esOk;
+end;
+
+function Pmpa1Encode(const d: TBytes; out s: TBytes): Boolean;
+var scan: TMpegScan; m: PModel; work, body: TBytes; need: Int64; bits: Integer;
+begin
+  Result := False; s := nil;
+  if (Length(d) = 0) or (Length(d) > PMPA1_MAX) then Exit;
+  { no frames is a stream too: a file of one frame has none once zpaq-std's
+    list of fragments follows it }
+  ScanMpeg(d, scan);
+  { only read: shared, not copied }
+  work := d;
+  New(m);
+  try
+    m^.Init(False);
+    m^.plain := True;
+    m^.enc.Init;
+    if not Walk(m^, work, 0, Length(d), scan, 0, PMPA1_VER) then Exit;
+    body := m^.enc.Finish;
+  finally
+    Dispose(m);
+  end;
+  { M: the segment (the size, this stream), then the file, or at the start
+    the decoder's tables }
+  need := Length(d);
+  if need < 16384 then need := 16384;
+  Inc(need, 4 + PMPA1_HEADER + Length(body));
+  bits := 0;
+  while (Int64(1) shl bits) < need do Inc(bits);
+  SetLength(s, PMPA1_HEADER + Length(body));
+  s[0] := bits;
+  Move(body[0], s[PMPA1_HEADER], Length(body));
+  Result := True;
+end;
+
+function Pmpa1Decode(const s: TBytes; total: Int64; out d: TBytes): Boolean;
+var m: PModel; none: TMpegScan;
+begin
+  Result := False; d := nil;
+  if (Length(s) < PMPA1_HEADER) or (total < 1) or (total > PMPA1_MAX) then Exit;
+  none.Clear;
+  SetLength(d, total);
+  New(m);
+  try
+    m^.Init(True);
+    m^.plain := True;
+    m^.dec.Init(s, PMPA1_HEADER);
+    Result := Walk(m^, d, 0, total, none, 0, PMPA1_VER);
+  finally
+    Dispose(m);
+  end;
+  if not Result then d := nil;
+end;
+
+function Pmpa1Takes(p: PByte; n: Int64): Integer;
+const
+  WINDOW = 65536 + 3 * MPEG_MAX_FREE;
+  { every file of an archive is asked: the search for free-format lengths
+    is held to this many places (a real one ends in the first 8192) }
+  FREE_TRIES = 1 shl 19;
+var at, len, tags, sure, rate: Int64; d: TBytes; scan: TMpegScan; i, j: Integer; first, hd: TMpegHeader;
+begin
+  Result := 0;
+  { the tags in front, by their sizes alone }
+  at := 0;
+  while (n - at >= 10) and (p[at] = Ord('I')) and (p[at + 1] = Ord('D')) and (p[at + 2] = Ord('3'))
+        and ((p[at + 6] or p[at + 7] or p[at + 8] or p[at + 9]) < 128) do
+  begin
+    len := 10 + (Int64(p[at + 6]) shl 21 or Int64(p[at + 7]) shl 14 or Int64(p[at + 8]) shl 7 or p[at + 9]);
+    if p[at + 5] and 16 <> 0 then Inc(len, 10);
+    if len > n - at then Break;
+    Inc(at, len);
+  end;
+  len := n - at;
+  if len < 32 then Exit;
+  if len > WINDOW then len := WINDOW;
+  d := nil;
+  SetLength(d, len);
+  Move(p[at], d[0], len);
+  ScanMpeg(d, scan, FREE_TRIES);
+  if scan.frames = 0 then Exit;
+  if n > PMPA1_MAX_FILE then Exit(2);
+  SetLength(d, n);
+  Move(p^, d[0], n);
+  ScanMpeg(d, scan, FREE_TRIES);
+  tags := 0;
+  for i := 0 to scan.count - 1 do
+    if scan.segments[i].kind = skID3v2 then Inc(tags, scan.segments[i].length);
+  { the frames that count: a free-format run is only the same header at the
+    same distance, which pictures and tables have too, so it needs a real
+    bitrate and to be most of the file by itself }
+  sure := 0; i := 0;
+  while i < scan.count do
+  begin
+    if scan.segments[i].kind <> skFrame then begin Inc(i); Continue; end;
+    DecodeHeader(HeaderAt(d, scan.segments[i].offset), first);
+    j := i; len := 0;
+    repeat
+      Inc(len, scan.segments[j].length);
+      Inc(j);
+    until (j = scan.count) or (scan.segments[j].kind <> skFrame)
+      or not DecodeHeader(HeaderAt(d, scan.segments[j].offset), hd) or not SameStream(first, hd);
+    if first.bitrateIndex <> 0 then Inc(sure, len)
+    else
+    begin
+      { bits per second }
+      rate := len * 8 div (j - i) * first.sampleRate div first.samplesPerFrame;
+      if (j - i >= 8) and (4 * len >= 3 * (n - tags)) and (rate >= 8000) and (rate <= 660000) then Inc(sure, len);
+    end;
+    i := j;
+  end;
+  if (sure > 0) and (2 * sure >= n - tags) then Result := 1;
 end;
 
 function EncodeAs(const d: TBytes; ver: Integer): TBytes;

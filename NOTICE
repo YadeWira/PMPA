@@ -14,6 +14,11 @@ pas/collisions.py come from PJA
 (https://github.com/YadeWira/PJA), by way of PRA
 (https://github.com/YadeWira/PRA): same author, MIT License.
 
+tools/zpaql/zpaqlc.py (a compiler to ZPAQL) and tools/zpaql/zpaqlvm.py (an
+interpreter) are PJA's (commit 9b20b8d), unchanged; pas/plugin and the other
+tools of tools/zpaql are shaped as POA's (https://github.com/YadeWira/POA):
+same author, MIT License.
+
 pas/tests/kat.txt holds test vectors of the official BLAKE3 implementation
 (https://github.com/BLAKE3-team/BLAKE3), CC0 / Apache-2.0.
 

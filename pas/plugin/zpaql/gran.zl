@@ -1,0 +1,805 @@
+"""A Layer III granule's values (pmpag10.c, its lite model) and their
+Huffman codes (pmpahuff.pas).
+
+A value is a word: its magnitude times 4, plus 0 for zero, 1 for positive,
+2 for negative.  A channel's values and steps have 8 zero words on each
+side, so that a line's neighbours need no checks.  The steps are kept 4096
+above what they are."""
+
+VW = 592                  # 576 and 8 on each side
+G_C0 = 0                  # the counters, each table's place in GC
+G_C4 = 33408
+G_C5 = 47328
+G_C7 = 61248
+G_C8 = 161472
+G_C9 = 178176
+G_C10 = 194880
+G_C12 = 200448
+G_S0 = 208800
+G_S1 = 209448
+G_S2 = 214632
+G_S3 = 215496
+G_S4 = 215658
+G_S5 = 226026
+G_S6 = 226674
+G_S7 = 227322
+G_E0 = 227430
+G_E1 = 460902
+G_E2 = 538726
+G_BVEQ = 1063014
+G_BVT = 1063026
+G_QEQ = 1063538
+G_QT = 1063550
+G_R0T = 1063806
+G_R1T = 1069694
+G_TEQ = 1072638
+G_TT = 1072836
+G_C1EQ = 1073892
+GC = array(1073898)
+GWT = array(50112)        # the values' weights, 32768 above: [24][29][8], [6][8][29][8], [36][4][29][8]
+W_2 = 5568
+W_3 = 16704
+GAP = array(137808)       # the APMs: [6][8][29][33], [24][4][29][33]
+A_2 = 45936
+SW = array(240)           # the signs' weights: [6][4][10]
+SW2 = array(2160)         # [72][3][10]
+EW = array(80)            # the extent's: [2][10][4]
+VB = array(3552)          # 6 runs of values: 3 a channel, taken in turn
+SBF = array(3552)         # and of steps
+CV = array(2)             # each channel's: the last granule's values (a place in H)
+PV = array(2)             # the one before's
+FV = array(2)             # and the next's
+CS = array(2)
+PS = array(2)
+FS = array(2)
+PNZ = array(2)
+PNZ1 = array(2)
+PR0 = array(2)
+PBV = array(2)
+PQ = array(2)
+PTEQ = array(2)
+PC1 = array(2)
+P43 = array(4096)
+LG43 = array(4096)
+NB = array(192)           # nb_bucket
+BL = array(256)           # the bits of a byte
+BND = array(25)           # where each long band starts
+CNT = array(256)          # best_table's
+CELL = array(300)
+HF = array(1410)          # each code, and its length above bit 20
+HOF = array(32)           # a table's place there
+
+# a line's places: its 7 counters, 3 weight sets, 2 APMs
+c0 = 0
+g0 = 0
+g1 = 0
+g2 = 0
+g3 = 0
+g4 = 0
+g5 = 0
+g6 = 0
+gw1 = 0
+gw2 = 0
+gw3 = 0
+ga1 = 0
+ga2 = 0
+bigv = 0
+quads = 0
+r1 = 0
+r2 = 0
+
+
+def mulhi(a, b):
+    """the high word of a * b"""
+    ah = a >> 16
+    al = a & 65535
+    bh = b >> 16
+    bl = b & 65535
+    m = ah * bl + ((al * bl) >> 16)
+    return ah * bh + (m >> 16) + ((al * bh + (m & 65535)) >> 16)
+
+
+def bitlen(v):
+    if v < 256:
+        return BL[v]
+    if v < 65536:
+        return BL[v >> 8] + 8
+    return BL[v >> 16] + 16
+
+
+def lg256(v):
+    b = bitlen(v)
+    if b > 8:
+        v = v >> (b - 8)
+    else:
+        v = v << (8 - b)
+    return b * 256 - 256 + TAB[T_LT + v - 128]
+
+
+def ginit():
+    fill(base(GC), 1073898, SIGN)
+    fill(base(GWT), 50112, 32768 + 2800)
+    fill(base(SW), 240, 16000)
+    fill(base(SW2), 2160, 16000)
+    fill(base(EW), 80, 22000)
+    j = 0
+    for i in range(137808):
+        v = 0
+        if j:
+            v = SQ[j * 128 - 1]
+        if j == 0:
+            v = 1
+        if j == 32:
+            v = 4095
+        GAP[i] = v * 16
+        j += 1
+        if j == 33:
+            j = 0
+    fill(base(SBF), 3552, 4096)
+    for i in range(2):
+        CV[i] = base(VB) + i * 3 * VW + 8
+        PV[i] = CV[i] + VW
+        FV[i] = PV[i] + VW
+        CS[i] = base(SBF) + i * 3 * VW + 8
+        PS[i] = CS[i] + VW
+        FS[i] = PS[i] + VW
+    for i in range(192):
+        v = i
+        if i > 2:
+            v = 3 + (i > 4) + (i > 7) + (i > 12) + (i > 23)
+        NB[i] = v
+    for i in range(1, 256):
+        BL[i] = BL[i >> 1] + 1
+    # x^(4/3) * 16, rounded down: q^3 <= x^4 * 4096
+    q = 0
+    for i in range(4096):
+        a = i * i * 64
+        h = mulhi(a, a)
+        l = a * a
+        s = 512
+        while s:
+            t = q + s
+            u = t * t
+            v = mulhi(t, t) * t + mulhi(u, t)
+            u = u * t
+            if v < h or (v == h and u <= l):
+                q = t
+            s = s >> 1
+        P43[i] = q
+        if i:
+            LG43[i] = lg256(q)
+    a = 32
+    for i in range(1, 32):
+        if i < 17 or i == 24:
+            HOF[i] = a
+            a += TAB[T_HSIZE + i] * TAB[T_HSIZE + i]
+        else:
+            HOF[i] = HOF[i - 1]
+    for i in range(1410):
+        HF[i] = TAB[T_HLEN + i] << 20 | TAB[T_HHI + i] << 8 | TAB[T_HLO + i]
+
+
+def gone(t):
+    """g_one: one counter, its limit 127"""
+    bit = decode(H[t] >> 16)
+    upd(t, bit, 127)
+    return bit
+
+
+def gtree(t, n):
+    node = 1
+    i = n
+    while i:
+        node = node * 2 + gone(base(GC) + t + node)
+        i -= 1
+    return node - (1 << n)
+
+
+def extent(k, a, b, e):
+    """g_tree2: 10 bits by three trees mixed"""
+    node = 1
+    for i in range(10):
+        HS[0] = base(GC) + G_E0 + k * 116736 + a * 1024 + node
+        HS[1] = base(GC) + G_E1 + k * 38912 + b * 1024 + node
+        HS[2] = base(GC) + G_E2 + k * 262144 + ((e * 1024 + node) & 262143)
+        node = node * 2 + decide(3, base(EW) + (k * 10 + 9 - i) * 4, 127)
+    return node - 1024
+
+
+def predlg(l, d):
+    """pred_lg, 65536 above it: d quarter steps smaller"""
+    if d + 40 > 80:
+        if d < SIGN:
+            d = 40
+        else:
+            d = 0 - 40
+    return 256 + ((3 * (l + 64 * d) + 262144) >> 2)
+
+
+def pqof(l, top):
+    """pq_of, of a predlg"""
+    q = (2 * l - 65536) >> 8
+    if q < 257 or q > 65535:
+        return 1
+    q -= 256
+    if q > top:
+        return top
+    return q
+
+
+def dec(id):
+    """g_dec11's mix: decision id of the line"""
+    v0 = H[g0 + id]
+    v1 = H[g1 + id]
+    v2 = H[g2 + id]
+    v3 = H[g3 + id]
+    v4 = H[g4 + id]
+    v5 = H[g5 + id]
+    v6 = H[g6 + id]
+    x0 = STR[v0 >> 20]
+    y1 = STR[v1 >> 20]
+    y2 = STR[v2 >> 20]
+    x3 = STR[v3 >> 20]
+    x4 = STR[v4 >> 20]
+    x5 = STR[v5 >> 20]
+    x6 = STR[v6 >> 20]
+    # the weights are 32768 above what they are; 2^31 for the shift
+    bias = SIGN - (x0 + y1 + y2 + x3 + x4 + x5 + x6 + 256) * 32768
+    w = gw1 + id * 8
+    d1 = ((bias + x0 * H[w] + y1 * H[w + 1] + y2 * H[w + 2] + x3 * H[w + 3] + x4 * H[w + 4] + x5 * H[w + 5] + x6 * H[w + 6] + 256 * H[w + 7]) >> 14) - 131072
+    w = gw2 + id * 8
+    d2 = ((bias + x0 * H[w] + y1 * H[w + 1] + y2 * H[w + 2] + x3 * H[w + 3] + x4 * H[w + 4] + x5 * H[w + 5] + x6 * H[w + 6] + 256 * H[w + 7]) >> 14) - 131072
+    w = gw3 + id * 8
+    d3 = ((bias + x0 * H[w] + y1 * H[w + 1] + y2 * H[w + 2] + x3 * H[w + 3] + x4 * H[w + 4] + x5 * H[w + 5] + x6 * H[w + 6] + 256 * H[w + 7]) >> 14) - 131072
+    pr = squash((((d1 + d2 + d3) * 21845 + SIGN) >> 16) - 32768)
+    st = STR[pr] + 2048
+    wt = st & 127
+    st = st >> 7
+    a1 = ga1 + id * 33 + st
+    a2 = ga2 + id * 33 + st
+    pa = (H[a1] * (128 - wt) + H[a1 + 1] * wt) >> 11
+    pb = (H[a2] * (128 - wt) + H[a2 + 1] * wt) >> 11
+    if pa == 0:
+        pa = 1
+    if pb == 0:
+        pb = 1
+    if wt > 63:
+        a1 += 1
+        a2 += 1
+    bit = decode((2 * pr + 3 * (pa + pb)) * 2)
+    if bit:
+        H[a1] = H[a1] + ((65535 - H[a1]) >> 7)
+        H[a2] = H[a2] + ((65535 - H[a2]) >> 7)
+    else:
+        H[a1] = H[a1] - ((H[a1] + 127) >> 7)
+        H[a2] = H[a2] - ((H[a2] + 127) >> 7)
+    b = bit << 12
+    w = gw1 + id * 8
+    train(w, (b - squash(d1)) * 6, x0, y1, y2, x3, x4, x5, x6)
+    train(gw2 + id * 8, (b - squash(d2)) * 6, x0, y1, y2, x3, x4, x5, x6)
+    train(gw3 + id * 8, (b - squash(d3)) * 6, x0, y1, y2, x3, x4, x5, x6)
+    upd(g0 + id, bit, 127)
+    upd(g1 + id, bit, 127)
+    upd(g2 + id, bit, 127)
+    upd(g3 + id, bit, 127)
+    upd(g4 + id, bit, 127)
+    upd(g5 + id, bit, 127)
+    upd(g6 + id, bit, 127)
+    return bit
+
+
+def train(w, e, t0, t1, t2, t3, t4, t5, t6):
+    """train16: each weight by its input times e over 65536, rounded, held
+    in 16 bits"""
+    H[w] = sat(H[w] + ((t0 * e + 2147516416) >> 16))
+    H[w + 1] = sat(H[w + 1] + ((t1 * e + 2147516416) >> 16))
+    H[w + 2] = sat(H[w + 2] + ((t2 * e + 2147516416) >> 16))
+    H[w + 3] = sat(H[w + 3] + ((t3 * e + 2147516416) >> 16))
+    H[w + 4] = sat(H[w + 4] + ((t4 * e + 2147516416) >> 16))
+    H[w + 5] = sat(H[w + 5] + ((t5 * e + 2147516416) >> 16))
+    H[w + 6] = sat(H[w + 6] + ((t6 * e + 2147516416) >> 16))
+    H[w + 7] = sat(H[w + 7] + ((256 * e + 2147516416) >> 16))
+
+
+def sat(v):
+    v -= 32768
+    if v < 65536:
+        return v
+    if v < SIGN:
+        return 65535
+    return 0
+
+
+def sign(w, w2):
+    """g_mix3 with two weight sets, as the signs use it: HS[0 .. 8)"""
+    d1 = 0 - 32768 * 9
+    d2 = d1
+    X[8] = 256
+    for i in range(8):
+        X[i] = STR[H[HS[i]] >> 20]
+    for i in range(9):
+        d1 += (X[i] * H[w + i] + SIGN) >> 16
+        d2 += (X[i] * H[w2 + i] + SIGN) >> 16
+    bit = decode(squash(((d1 + d2 + SIGN) >> 1) - 1073741824) << 4)
+    d1 = ((bit << 12) - squash(d1)) * 6
+    d2 = ((bit << 12) - squash(d2)) * 6
+    for i in range(9):
+        H[w + i] = wclip(H[w + i] + ((X[i] * d1 + SIGN) >> 14))
+        H[w2 + i] = wclip(H[w2 + i] + ((X[i] * d2 + SIGN) >> 14))
+    for i in range(8):
+        upd(HS[i], bit, 127)
+    return bit
+
+
+def wclip(v):
+    v += WMAX - 131072
+    if v > 2 * WMAX:
+        if v < SIGN:
+            return WMAX
+        return 0 - WMAX
+    return v - WMAX
+
+
+def cap15(a):
+    v = H[a] >> 2
+    if v > 15:
+        return 15
+    return v
+
+
+def cap12(a):
+    v = H[a] >> 2
+    if v > 4095:
+        return 4095
+    return v
+
+
+def besttable(v, lo, hi):
+    """best_table: the table that codes H[v + lo .. v + hi) in the fewest
+    bits, 32 for none"""
+    if hi <= lo:
+        return 32
+    n = 0
+    esc = 0
+    mx = 0
+    i = v + lo
+    while i < v + hi:
+        e = 0
+        for j in range(2):
+            a = H[i + j] >> 2
+            if a > mx:
+                mx = a
+            if a > 14:
+                esc += 1
+                a = 15
+            e = e * 16 + a
+        if CNT[e] == 0:
+            CELL[n] = e
+            n += 1
+        CNT[e] = CNT[e] + 1
+        i += 2
+    best = 32
+    bc = NONE
+    for t in range(32):
+        s = TAB[T_HSIZE + t]
+        l = TAB[T_LINB + t]
+        if s:
+            if l:
+                fits = mx < 15 + (1 << l)
+            else:
+                fits = mx < s
+            if fits:
+                c = esc * l
+                if t:
+                    o = base(HF) + HOF[t]
+                    for i in range(n):
+                        e = CELL[i]
+                        c += CNT[e] * (H[o + (e >> 4) * s + (e & 15)] >> 20)
+                if c < bc:
+                    bc = c
+                    best = t
+    for i in range(n):
+        CNT[CELL[i]] = 0
+    return best
+
+
+def steps(q, c, st):
+    """each line's quantization step (ValuePlaces, CodeGranule10), and the
+    long bands' starts"""
+    global r1
+    gain = 4096 + H[q + G_GAIN]
+    m = 2 + 2 * H[q + G_SFS]
+    i = 0
+    n = 0
+    s = 0
+    while s < 22:
+        BND[s] = i
+        i += TAB[T_SFBL + hri * 22 + hver * 66 + s]
+        s += 1
+    BND[22] = i
+    BND[23] = 576
+    i = 0
+    s = 0
+    pl = c * 64
+    if H[q + G_BT] != 2:
+        while s < 22:
+            v = 0
+            if s < 21:
+                v = SCF[pl + s]
+                if H[q + G_PRE]:
+                    v += TAB[T_PRET + s]
+            fill(st + i, BND[s + 1] - i, gain - m * v)
+            i = BND[s + 1]
+            s += 1
+        r1 = BND[8]
+        return
+    fill(st, 576, gain - 8 * H[q + G_SUB])
+    if H[q + G_MIX]:
+        n = 6 + 2 * (hver == 0)
+        while s < n:
+            fill(st + i, BND[s + 1] - i, gain - 8 * H[q + G_SUB] - m * SCF[pl + s])
+            i = BND[s + 1]
+            s += 1
+        s = 3
+        pl += n
+    t = T_SFBS + hver * 39 + hri * 13
+    r1 = (TAB[t] + TAB[t + 1] + TAB[t + 2]) * 3
+    while s < 13:
+        for k in range(3):
+            v = 0
+            if s < 12:
+                v = SCF[pl]
+                pl += 1
+            n = TAB[t + s]
+            if n > 576 - i:
+                n = 576 - i
+            fill(st + i, n, gain - 8 * H[q + G_SUB + k] - m * v)
+            i += n
+        s += 1
+
+
+def values(q, c):
+    """pmpac_granule10: the granule's values, then what the side information
+    says about them; the values are left in CV[c]"""
+    global g0, g1, g2, g3, g4, g5, g6, c0, gw1, gw2, gw3, ga1, ga2, bigv, quads, r1, r2
+    cls = 0
+    if H[q + G_BT] == 2:
+        cls = 3
+    if c:
+        cls += 1 + (hmode == 1 and (hext & 2))
+    v = FV[c]
+    pv = CV[c]
+    ppv = PV[c]
+    st = FS[c]
+    pst = CS[c]
+    ppst = PS[c]
+    ov = CV[0]
+    ost = CS[0]
+    steps(q, c, st)
+    fill(v, 576, 0)
+    # 1. the extent
+    r = PNZ[c]
+    if c:
+        r = PNZ1[0]
+    p = PNZ1[c]
+    nz1 = extent(0, cls * 19 + (p >> 5), c * 19 + (r >> 5), p * 2 + c)
+    if nz1 > 576:
+        error()
+    t = PNZ[c] - p
+    nz = nz1 + extent(1, cls * 19 + (t >> 5), c * 19 + (nz1 >> 5), t * 2 + c)
+    if nz > 576:
+        error()
+    # 2. the values
+    smin = H[st]
+    for k in range(576):
+        if H[st + k] < smin:
+            smin = H[st + k]
+    sumx = 0
+    sump = 0
+    ago = 0
+    agp = 0
+    wsb = 0
+    wsp = cap15(pv) + cap15(pv + 1) + cap15(pv + 2) + cap15(pv + 3)
+    k = 0
+    while k < nz:
+        s = H[st + k]
+        t = H[pst + k] - s
+        m = (P43[cap12(pv + k - 1)] + 2 * P43[cap12(pv + k)] + P43[cap12(pv + k + 1)] + 2) >> 2
+        pq = 0
+        pr16 = 0
+        if m:
+            l = predlg(lg256(m), t)
+            pq = pqof(l, 23)
+            if l > 65535:
+                l -= 65536
+                pr16 = 65535
+                if l < 4352:
+                    pr16 = (256 + TAB[T_ET + (l & 255)]) << (l >> 8) >> 8
+                    if pr16 > 65535:
+                        pr16 = 65535
+        n1 = cap15(v + k - 1)
+        n2 = cap15(v + k - 2)
+        nq = NB[2 * n1 + n2]
+        n1c = n1
+        if n1 > 3:
+            n1c = 3
+        n2c = n2
+        if n2 > 3:
+            n2c = 3
+        n1t = n1
+        if n1 > 2:
+            n1t = 2
+        rs = (s - smin) >> 1
+        if rs > 15:
+            rs = 15
+        wsb += n1 - cap15(v + k - 7)
+        wsp += cap15(pv + k + 4) - cap15(pv + k - 5)
+        wb = NB[wsb]
+        wp = NB[wsp]
+        po = 23
+        if c:
+            po = cap12(ov + k)
+            if po:
+                po = pqof(predlg(LG43[po], H[ost + k] - s), 22)
+        p2 = cap12(ppv + k)
+        if p2:
+            p2 = pqof(predlg(LG43[p2], H[ppst + k] - s), 23)
+        ratio = sumx > 0
+        if sump:
+            ratio = 2 + (16 * sumx >= 12 * sump) + (16 * sumx >= 20 * sump)
+        zr = 0
+        if n1 == 0:
+            zr = 1
+            if n2 == 0:
+                zr = 3 - (H[v + k - 3] > 0)
+        dq = 0
+        if t:
+            if t < SIGN:
+                dq = 1 + (t > 4)
+            else:
+                dq = 3 + (t < 4294967292)
+        b = base(GC)
+        c0 = b + ((cls * 24 + pq) * 8 + nq) * 29
+        g0 = b + G_C4 + ((ratio * 24 + pq) * 4 + zr) * 29
+        g1 = b + G_C5 + (((dq * 4 + n1c) * 4 + n2c) * 6 + cls) * 29
+        g2 = b + G_C7 + (cls * 576 + k) * 29
+        g3 = b + G_C8 + (po * 24 + pq) * 29
+        g4 = b + G_C9 + (p2 * 24 + pq) * 29
+        g5 = b + G_C10 + ((wb * 8 + wp) * 3 + n1t) * 29
+        g6 = b + G_C12 + (rs * 18 + (k >> 5)) * 29
+        gw1 = base(GWT) + pq * 232
+        gw2 = base(GWT) + W_2 + (cls * 8 + wb) * 232
+        if wp > 3:
+            wp = 3
+        gw3 = base(GWT) + W_3 + ((k >> 4) * 4 + wp) * 232
+        ga1 = base(GAP) + (cls * 8 + nq) * 957
+        ga2 = base(GAP) + A_2 + (pq * 4 + k // 144) * 957
+        mag = 0
+        # the decisions' numbers: 0 zero, 1 zero in the count1 part, 2 ..
+        # the length, 15 .. the bits below the top one
+        i = 0
+        n = 0
+        if k >= nz1:
+            mag = 1
+            i = 1
+            n = NONE
+            if k == nz - 1:
+                i = 0
+        elif k == nz1 - 1:
+            n = 2
+        while n != NONE:
+            # the length, one more at a time
+            if n == 14:
+                break
+            i = n + 1
+            if n == 0:
+                i = 0
+            if dec(i) == 0:
+                break
+            n += 1
+        if n == NONE:
+            if i:
+                mag = dec(1)
+        elif n:
+            mag = 1
+            i = n - 1
+            while i:
+                i -= 1
+                if n < 5:
+                    if n == 2:
+                        t = 15
+                    elif n == 3:
+                        t = 16
+                        if i == 0:
+                            t = 17 + (mag & 1)
+                    else:
+                        t = 19
+                        if i == 1:
+                            t = 20 + (mag & 1)
+                        if i == 0:
+                            t = 22
+                    mag = mag * 2 + dec(t)
+                else:
+                    t = 28
+                    if i == n - 2:
+                        t = 23
+                    elif i == n - 3:
+                        t = 24 + (mag & 1)
+                    elif i == n - 4:
+                        t = 26 + (mag & 1)
+                    mag = mag * 2 + gone(c0 + t)
+        if mag:
+            ma = mag
+            if mag > 3:
+                ma = 3
+            sp = H[pv + k] & 3
+            so = 0
+            if c:
+                so = H[ov + k] & 3
+            s = H[v + k - 1] & 3
+            spp = H[ppv + k] & 3
+            HS[0] = b + G_S0 + (((cls * 3 + so) * 3 + s) * 3 + sp) * 4 + ma
+            HS[1] = b + G_S1 + (k * 3 + sp) * 3 + so
+            HS[2] = b + G_S2 + ((pq * 3 + sp) * 3 + s) * 4 + ma
+            HS[3] = b + G_S3 + ((cls * 3 + (H[pv + k - 1] & 3)) * 3 + (H[pv + k + 1] & 3)) * 3 + sp
+            HS[4] = b + G_S4 + ((c * 576 + k) * 3 + sp) * 3 + spp
+            HS[5] = b + G_S5 + ((pq * 3 + sp) * 3 + spp) * 3 + so
+            HS[6] = b + G_S6 + ((cls * 3 + so) * 9 + ago) * 4 + ma
+            HS[7] = b + G_S7 + (sp * 9 + agp) * 4 + ma
+            s = 1 + sign(base(SW) + (cls * 4 + ma) * 10, base(SW2) + ((k >> 3) * 3 + sp) * 10)
+            H[v + k] = mag * 4 + s
+            if so:
+                ago = ago % 3 * 3 + 1 + (s != so)
+            if sp:
+                agp = agp % 3 * 3 + 1 + (s != sp)
+        if mag > 4095:
+            mag = 4095
+        sumx += mag * 16
+        sump += pr16
+        k += 1
+    # 3. big_values, quads, regions, tables
+    b = base(GC)
+    bigv = (nz1 + 1) >> 1
+    t = gone(b + G_BVEQ + cls * 2 + PBV[c])
+    PBV[c] = t
+    if t == 0:
+        bigv += 1 + gtree(G_BVT, 9)
+    if bigv > 288:
+        error()
+    quads = 0
+    if nz > 2 * bigv:
+        quads = (nz - 2 * bigv + 3) >> 2
+    t = gone(b + G_QEQ + cls * 2 + PQ[c])
+    PQ[c] = t
+    if t == 0:
+        quads += 1 + gtree(G_QT, 8)
+    if 2 * bigv + 4 * quads > 576:
+        error()
+    H[q + G_BIGV] = bigv
+    n = 2
+    r2 = 576
+    if H[q + G_WS] == 0:
+        n = 3
+        i = 0
+        while i < 22 and BND[i + 1] <= 2 * bigv:
+            i += 1
+        s = gtree(G_R0T + (i * 16 + PR0[c]) * 16, 4)
+        t = gtree(G_R1T + (s * 23 + i) * 8, 3)
+        PR0[c] = s
+        H[q + G_R0] = s
+        H[q + G_R1] = t
+        r1 = BND[s + 1]
+        t += s + 2
+        if t < 22:
+            r2 = BND[t]
+    lo = 0
+    for i in range(n):
+        s = 576
+        if i == 0:
+            s = r1
+        if i == 1:
+            s = r2
+        if s > 2 * bigv:
+            s = 2 * bigv
+        l = besttable(v, lo, s)
+        lo = s
+        s = gone(b + G_TEQ + (i * 33 + l) * 2 + PTEQ[c])
+        t = l
+        if s == 0:
+            t = gtree(G_TT + l * 32, 5)
+        if t > 31:
+            error()
+        PTEQ[c] = t == l
+        H[q + G_TAB + i] = t
+    # the count1 table: the one that codes the quads in the fewest bits
+    l = 0
+    s = 0
+    k = v + 2 * bigv
+    for i in range(quads):
+        t = 0
+        for j in range(4):
+            t = t * 2 + (H[k] > 3)
+            k += 1
+        l += HF[t] >> 20
+        s += HF[16 + t] >> 20
+    l = s < l
+    if quads == 0:
+        l = 2
+    t = gone(b + G_C1EQ + l * 2 + PC1[c])
+    if l < 2:
+        t = 1 - (t ^ l)
+    PC1[c] = t
+    H[q + G_C1] = t
+    PNZ[c] = nz
+    PNZ1[c] = nz1
+    CV[c] = v
+    PV[c] = pv
+    FV[c] = ppv
+    CS[c] = st
+    PS[c] = pst
+    FS[c] = ppst
+
+
+def putcode(e):
+    put(e & 1048575, e >> 20)
+
+
+def huffman(q, c):
+    """EncodeValues"""
+    v = CV[c]
+    i = 0
+    while i < 2 * bigv:
+        t = H[q + G_TAB]
+        if i >= r1:
+            t = H[q + G_TAB + 1]
+        if i >= r2:
+            t = H[q + G_TAB + 2]
+        if t:
+            a = H[v + i]
+            b = H[v + i + 1]
+            x = cap15(v + i)
+            y = cap15(v + i + 1)
+            l = TAB[T_LINB + t]
+            putcode(HF[HOF[t] + x * TAB[T_HSIZE + t] + y])
+            for j in range(2):
+                if a:
+                    if l and a > 59:
+                        put((a >> 2) - 15, l)
+                    put(a >> 1 & 1, 1)
+                a = b
+        i += 2
+    for j in range(quads):
+        x = 0
+        for k in range(4):
+            x = x * 2 + (H[v + i + k] > 0)
+        putcode(HF[H[q + G_C1] * 16 + x])
+        for k in range(4):
+            a = H[v + i]
+            if a:
+                put(a >> 1 & 1, 1)
+            i += 1
+
+
+def granule(q, g, c, total):
+    """CodeGranule4; total: the bits of the slot stream so far"""
+    s = sb
+    if one(ONE_MOD) == 0:
+        deferred(q, c)
+        if H[q] > total - s:
+            error()
+        bits(H[q], 0)
+        return
+    layout(q, g, c)
+    scalefactors(q, c)
+    values(q, c)
+    keepgi(q, c)
+    huffman(q, c)
+    n = 0
+    if one(ONE_TAIL) == 0:
+        n = field(12, F_TAIL, 0)
+    t = sb + n - s
+    if t > 4095 or t > total - s:
+        error()
+    H[q] = t
+    LP23[c] = t
+    bits(n, 1)

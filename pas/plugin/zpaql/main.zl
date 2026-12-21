@@ -1,0 +1,109 @@
+"""pmpa1's decoder for ZPAQL: the main and the segments (pmpacodec.pas,
+Walk).  Compiled after cm.zl, side.zl, gran.zl and l12.zl by
+tools/zpaql/gen_pmpadec.py into the PCOMP of zpaq-std's codec: comp 0 0 $3
+$4 0 / hcomp halt / pcomp pmpa1 ; ... end.
+
+The segment: the file's size (u32, little-endian), then pmpa1's stream: a
+byte (log2 of M's size, the query's $4) and the arithmetic coder's bytes.
+M: the segment, then the file; at the start, the tables."""
+
+HEAP = heap()
+
+
+def l3frame(pos, total):
+    """CodeL3Frame; total: the bytes of slots before this frame"""
+    global wend
+    if hlen < 4 + hcrc + hsi:
+        error()
+    at = pos + 4 + hcrc
+    mdb = sideinfo(total - ((sb + 7) >> 3))
+    n = total + hlen - (at - pos) - hsi
+    wend = pos + hlen
+    if one(ONE_MAP):
+        s = (total - mdb) * 8 - sb
+        if mdb > total or s >= SIGN:
+            error()
+        filler(s)
+        for g in range(ngr):
+            for c in range(hch):
+                granule(base(GI) + (g * 2 + c) * GW, g, c, n * 8)
+    else:
+        for g in range(ngr):
+            for c in range(hch):
+                deferred(base(GI) + (g * 2 + c) * GW, c)
+    writeside(at, mdb)
+    crc(pos, at, hsi * 8)
+    return n
+
+
+def main():
+    global ob, prevkind, wnext, wleft, wn, sb
+    n = inlen()
+    cminit()
+    # the tables: packed by the byte model, in the program itself
+    vtinit()
+    mdata(n)
+    dinit(n, n + T_PACKED)
+    ob = n + T_PACKED
+    bytes10(ob, T_SIZE)
+    for i in range(T_SIZE):
+        TAB[i] = M[ob + i]
+    vtinit()
+    ob = n
+    fill(base(AB), 56404, SIGN)
+    fill(base(FMIX), 48, 6000)
+    fill(base(SMIX), 80, 6000)
+    fill(base(LMIX), 1120, 6000)
+    ginit()
+    size = M[0] | (M[1] << 8) | (M[2] << 16) | (M[3] << 24)
+    dinit(5, n)
+    pos = n
+    end = n + size
+    run = 0                   # in a run of Layer III frames
+    total = 0
+    while pos < end:
+        k = 1
+        for i in range(3):
+            k = k * 2 + abit(base(AB) + B_KIND + prevkind * 8 + k, 127)
+        k -= 8
+        if k > 5 or (run and k != 1):
+            error()
+        prevkind = k
+        if k == 1:
+            h = header()
+            if hparse(h) == 0:
+                free()
+                hparse(h)
+            l = hlen
+            if l < 4 or l > end - pos:
+                error()
+            M[pos] = h >> 24
+            M[pos + 1] = h >> 16
+            M[pos + 2] = h >> 8
+            M[pos + 3] = h
+            if hlay == 3:
+                if run == 0:
+                    wnext = pos
+                    wleft = 0
+                    wn = 0
+                    sb = 0
+                    total = 0
+                total = l3frame(pos, total)
+                run = one(ONE_RUN)
+                if run == 0:
+                    bits(total * 8 - sb, 1)
+            else:
+                if run:
+                    error()
+                l12frame(pos)
+        else:
+            l = length()
+            if l > end - pos:
+                error()
+            bytes10(pos, l)
+        pos += l
+    pos = n
+    while pos < end:
+        out(M[pos])
+        pos += 1
+    reset(base(HEAP))
