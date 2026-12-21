@@ -31,15 +31,21 @@ notes = '\n'.join(out).strip()
 P = [('Linux x86-64', 'linux-x86_64', 'tar.gz'), ('Linux x86 (32-bit)', 'linux-x86', 'tar.gz'),
      ('Linux arm64', 'linux-arm64', 'tar.gz'), ('macOS arm64 (Apple silicon)', 'macos-arm64', 'tar.gz'),
      ('Windows x64 (7 and later)', 'windows-x64', 'zip'), ('Windows x86 (XP and later)', 'windows-x86', 'zip')]
-lib = any('-lib-' in a for a in assets)
-rows = ['| platform | the `pmpa` command |' + (' libpmpa (C library, 7-Zip plugin) |' if lib else ''),
-        '|---|---|' + ('---|' if lib else '')]
+# the packages of each platform: the command, and what the release has more
+kinds = [('', 'the `pmpa` command'), ('lib-', 'libpmpa (C library, 7-Zip plugin)'), ('zpaqstd-', 'zpaq-std plugin')]
+kinds = [k for k in kinds if k[0] == '' or any(a.startswith('pmpa-%s-%s' % (ver, k[0])) for a in assets)]
+lib = any(k[0] == 'lib-' for k in kinds)
+src = 'pmpa-v%s-zpaqstd.tar.gz' % ver          # the plugin's sources, for zpaq-std
+rows = ['| platform | ' + ' | '.join(k[1] for k in kinds) + ' |', '|' + '---|' * (len(kinds) + 1)]
+known = {'SHA256SUMS', src, src + '.sha256'}
 for name, plat, ext in P:
-    c = 'pmpa-%s-%s.%s' % (ver, plat, ext); l = 'pmpa-%s-lib-%s.%s' % (ver, plat, ext)
-    if c not in assets and l not in assets: continue
-    rows.append('| %s | %s |' % (name, '`%s`' % c if c in assets else '') + (' %s |' % ('`%s`' % l if l in assets else '') if lib else ''))
-extra = [x for x in assets if x != 'SHA256SUMS' and not any(x == 'pmpa-%s-%s.%s' % (ver, p, e) or x == 'pmpa-%s-lib-%s.%s' % (ver, p, e) for _, p, e in P)]
+    files = ['pmpa-%s-%s%s.%s' % (ver, k[0], plat, ext) for k in kinds]
+    known.update(files)
+    if any(f in assets for f in files):
+        rows.append('| %s | ' % name + ' | '.join('`%s`' % f if f in assets else '' for f in files) + ' |')
+extra = [x for x in assets if x not in known]
 if extra: sys.exit('assets not in the table: %s' % extra)
+if src in assets: rows += ['', '`%s`: the sources of the zpaq-std plugin.' % src]
 tail = ('CI builds and checks every binary on its own platform (`.github/workflows/release.yml`)'
         + ('; libpmpa is checked with its C test and, on Linux x86-64, through a real 7-Zip' if lib else '')
         + '. `SHA256SUMS` has the checksums. The Linux builds need glibc 2.34 or later. The macOS ones are not signed: run `xattr -d com.apple.quarantine pmpa` after unpacking. More in the wiki: [Installing](%sInstalling), [Releases](%sReleases).' % (W, W))
