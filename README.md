@@ -87,37 +87,38 @@ One file at a time, against the recompressors PMPA follows:
 Layer I and II too) and [packMP2](https://github.com/YadeWira/packMP2)
 0.8.5, and against [balrogg](https://github.com/iczelia/balrogg) 1.7.4
 (`-20`, its strongest), which recompresses MP3 among other formats; each
-tool's latest release, measured on 17/12/2026. Each set's whole output
+tool's latest release, measured on 17/12/2026 (PMPA's sizes checked again
+with 0.9.3 on 22/12/2026). Each set's whole output
 against its input, every file extracted and compared; a file a tool does
 not take, or gives back different, counts at its own size ([how, and the
 details][wBench]).
 
-| set | files | size | packMP3 3.0m | packMP2 0.8.5 (zpaq 5) | balrogg 1.7.4 -20 | PMPA 0.8.0 |
+| set | files | size | packMP3 3.0m | packMP2 0.8.5 (zpaq 5) | balrogg 1.7.4 -20 | PMPA 0.9.3 |
 |---|---|---|---|---|---|---|
 | Layer III (MP3), a public sample corpus | 11 | 24.2 MB | 84.36% | (does not take them) | 81.63% | **81.18%** |
 | MP3 with a JPEG cover, from archive.org (the first MB of each) | 55 | 56.9 MB | 82.49% (refuses 4) | (does not take them) | 81.98% | **76.74%** |
-| Layer II (MP2), from samples.ffmpeg.org | 53 | 42.9 MB | 80.49% | 77.14% (refuses 2) | (does not take them) | **72.15%** |
-| Layer I (MP1), from samples.ffmpeg.org | 3 | 1.1 MB | 62.58% | 59.02% | (does not take them) | **51.57%** |
+| Layer II (MP2), from samples.ffmpeg.org | 53 | 42.9 MB | 80.49% | 77.14% (refuses 2) | (does not take them) | **72.16%** |
+| Layer I (MP1), from samples.ffmpeg.org | 3 | 1.1 MB | 62.58% | 59.02% | (does not take them) | **51.58%** |
 
-Speed, the same day (two Xeon E5-2697A v4, with other work running; "8 at
-once": `pmpa -th 8`, the others 8 processes). PMPA's Layer III rows "8 at
-once" are 0.8.1's, of 18/12/2026; its other rows are 0.8.0's, which 0.8.1
-matches on one thread:
+Speed, measured again on 22/12/2026 with PMPA 0.9.3 and the same releases
+of the others, all in one session (two Xeon E5-2697A v4, with other work
+running; "8 at once": `pmpa -th 8`, the others 8 processes). The best of
+three rounds:
 
-| | packMP3 3.0m, Layer III set | balrogg 1.7.4 -20, Layer III set | PMPA 0.8.1, Layer III set | packMP3 3.0m, Layer II set | packMP2 0.8.5 (zpaq 5), Layer II set | PMPA 0.8.0, Layer II set |
+| | packMP3 3.0m, Layer III set | balrogg 1.7.4 -20, Layer III set | PMPA 0.9.3, Layer III set | packMP3 3.0m, Layer II set | packMP2 0.8.5 (zpaq 5), Layer II set | PMPA 0.9.3, Layer II set |
 |---|---|---|---|---|---|---|
-| compress, 1 thread | **8.9 s** | 18.7 s | 48.9 s | **32.2 s** | 153.0 s | 59.0 s |
-| decompress, 1 thread | **9.6 s** | 18.9 s | 23.7 s | 36.1 s | 157.3 s | **29.2 s** |
-| compress, 8 at once | **2.6 s** | 5.5 s | 7.8 s | **6.8 s** | 29.4 s | 8.2 s |
-| decompress, 8 at once | **2.8 s** | 5.6 s | 3.9 s | 7.2 s | 30.3 s | **4.1 s** |
+| compress, 1 thread | **9.0 s** | 20.9 s | 48.1 s | **34.3 s** | 162.8 s | 58.2 s |
+| decompress, 1 thread | **10.0 s** | 21.2 s | 22.7 s | 38.2 s | 161.7 s | **29.5 s** |
+| compress, 8 at once | **2.7 s** | 5.6 s | 7.9 s | **6.7 s** | 30.7 s | 7.8 s |
+| decompress, 8 at once | **2.8 s** | 5.8 s | 3.8 s | 7.2 s | 30.3 s | **4.0 s** |
 
 PMPA is the smallest on every set. Every tool gave back every file it took
 byte for byte this time (packMP2 0.8 and packMP3 3.0f did not: [the
 details][wBench]). balrogg comes closest on Layer III (82.60% at its
 default `-8`), takes no Layer I or II, and on covers loses to PMPA's
 recompressing them through PJA. The price of PMPA's model is time:
-on one thread balrogg compresses MP3 about 2.6 times as fast, packMP3
-about 5.5 times; on Layer II packMP3 compresses about twice as fast and PMPA
+on one thread balrogg compresses MP3 about 2.3 times as fast, packMP3
+about 5.3 times; on Layer II packMP3 compresses about 1.7 times as fast and PMPA
 extracts faster, and packMP2 with zpaq is slower than both. PMPA checks
 every file it writes by extracting it, which is part of its time; packMP3
 does it only with `-ver`, packMP2 only in its `x` pipe with `--verify`.
@@ -155,13 +156,13 @@ put in a 7-Zip archive (its 7-Zip plugin is below), against
 the archivers alone: 7-Zip 25.01 `-mx9`, zpaq-std 2.7.2 `-m5` and `-m1`,
 and zstd 1.5.7 `-19` over a tar. One archive per set, 8 threads; every file
 extracted and compared. Size, then the time to write / extract (PMPA's:
-0.8.1 on 18/12/2026):
+0.9.3 on 22/12/2026, the best of three rounds):
 
 | set | PMPA | PMPA, then 7-Zip | 7-Zip | zpaq-std -m5 | zpaq-std -m1 | tar + zstd -19 |
 |---|---|---|---|---|---|---|
-| corpus: every MPEG audio file (24, 31.4 MB) | **80.54%**, 9.5 / 4.9 s | 80.55%, 11.1 / 5.0 s | 95.72%, 2.9 / 0.9 s | 93.55%, 136.7 / 140.9 s | 97.90%, 0.6 / 0.4 s | 95.44%, 6.7 / 0.0 s |
-| MP3 with a cover (55, 56.9 MB) | **76.74%**, 13.9 / 6.4 s | 76.75%, 17.6 / 6.4 s | 95.01%, 5.8 / 1.4 s | 93.30%, 255.6 / 270.6 s | 96.14%, 0.7 / 0.5 s | 94.70%, 8.5 / 0.1 s |
-| MP2 and MP1 from samples.ffmpeg.org (56, 43.9 MB) | 71.66%, 8.0 / 4.1 s | **68.22%**, 10.6 / 4.2 s | 87.35%, 5.1 / 1.3 s | 83.60%, 188.8 / 191.4 s | 94.12%, 0.4 / 0.2 s | 89.58%, 8.3 / 0.1 s |
+| corpus: every MPEG audio file (24, 31.4 MB) | **80.54%**, 9.6 / 4.8 s | 80.55%, 11.4 / 5.0 s | 95.72%, 2.9 / 0.9 s | 93.55%, 136.7 / 140.9 s | 97.90%, 0.6 / 0.4 s | 95.44%, 6.7 / 0.0 s |
+| MP3 with a cover (55, 56.9 MB) | **76.74%**, 15.2 / 6.4 s | 76.75%, 17.8 / 6.8 s | 95.01%, 5.8 / 1.4 s | 93.30%, 255.6 / 270.6 s | 96.14%, 0.7 / 0.5 s | 94.70%, 8.5 / 0.1 s |
+| MP2 and MP1 from samples.ffmpeg.org (56, 43.9 MB) | 71.66%, 8.1 / 3.9 s | **68.22%**, 10.2 / 3.9 s | 87.35%, 5.1 / 1.3 s | 83.60%, 188.8 / 191.4 s | 94.12%, 0.4 / 0.2 s | 89.58%, 8.3 / 0.1 s |
 
 MPEG audio is already compressed: the archivers save 2 to 16%, PMPA 19 to
 28%. 7-Zip after PMPA gains nothing on the MP3 sets and 3.4 points on the
