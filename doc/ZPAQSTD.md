@@ -46,6 +46,14 @@ With `-sat`, zpaq-std decodes every block both with the plugin and with its
 ZPAQL, and compares them before writing it. A block that does not come back,
 or that pmpa1 does not make smaller, goes as `-m` says.
 
+Since PMPA 0.9.3 the plugin's card also recommends a method (`fallback_ma`,
+`bzip3:9` first, and `fallback_m`), which zpaq-std uses only with `-rcmd` or
+`+rcmd`: for the MPEG audio pmpa1 does not take, for files partly in the
+archive already, and for a group that gives no gain. An MP3 of 66,500,000
+bytes, over pmpa1's 63 MB, takes 64,653,364 bytes with `-rcmd -m1` and
+66,536,382 with `-m1`. zpaq-std shows no file over 64 MB to a codec: a larger
+one goes as `-m` says.
+
 ## Numbers
 
 zpaq-std 2.24.0, 2026-12-21, whole archives in bytes. The plugin columns are

@@ -65,7 +65,7 @@ enum {
 /* Error codes may be added; a caller treats one it does not know as an
    error, as it treats PMPA_E_DATA. */
 
-/* "pmpa 0.9.2": "pmpa " and the release */
+/* "pmpa 0.9.3": "pmpa " and the release */
 const char *PMPA_CALL pmpa_version(void);
 
 /* An MPEG audio file -> a .pmpa. threads: how many at once (1 to 64;

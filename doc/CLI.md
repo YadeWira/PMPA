@@ -160,7 +160,7 @@ Exit 0 only if every check passed. CI runs it on every platform, and
 ### `pmpa --version`
 
 ```
-pmpa 0.9.2
+pmpa 0.9.3
 commit: 0000000
 built: 2026/12/19
 fpc: 3.2.2

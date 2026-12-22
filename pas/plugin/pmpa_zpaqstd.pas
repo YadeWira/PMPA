@@ -173,7 +173,9 @@ const
     'format=PMPA''s coder stream of a file of MPEG audio (MPEG-1, 2 and 2.5, Layers I, II and III): ' +
     'each frame read down to its quantized values and coded with PMPA''s model, the rest as bytes'#10 +
     'notes=lossless: the original rebuilt byte for byte; no cover recompression (PMPA''s own format ' +
-    'has it); ZPAQL config comp 0 0 22 $3 0 (M from the query)'#10;
+    'has it); ZPAQL config comp 0 0 22 $3 0 (M from the query)'#10 +
+    'fallback_ma=bzip3:9,zstd:19,deflate:12,uflzma2:11,lz6hc:15'#10 +
+    'fallback_m=5,4,3,2,1'#10;
 
 function CodecData(what: LongInt; size: PSizeUInt): Pointer; cdecl;
 begin
