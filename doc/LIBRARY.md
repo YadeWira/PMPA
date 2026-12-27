@@ -211,10 +211,18 @@ On Windows the library takes its memory from the process heap (PJA's
 `pjaheap.pas`, vendored), not FreePascal's own: FreePascal 3.2.2's heap, in
 a DLL, deletes its lock when the thread that loaded the DLL ends, and
 7-Zip's file manager loads its codecs from such a short-lived thread (PJA
-found it). With the memory gone it returns nil, never a runtime error, so
-a host gets `PMPA_E_MEMORY`. Each block has 16 bytes to spare after it
+found it). Each block has 16 bytes to spare after it
 (PPA found, on Windows XP, that FreePascal's 32-bit code may read past the
 end of an array).
+
+With the memory gone a call returns `PMPA_E_MEMORY` (compressing, it may
+also be `PMPA_E_NOT_TAKEN`, or a larger stream with a cover left as it
+was), and the host goes on. Up to 0.9.3 it could damage the host's heap on
+Windows, or end its process there and on Linux: FreePascal's runtime writes
+through the nil a heap returns, and needs memory to raise an exception.
+`pas/pmpareserve.pas` (PJA 0.9.25's) keeps small blocks for that, and looks
+for room before each call and each thread. The tests are
+`pas/tests/low_memory_win.c` and `check_low_memory.py`.
 
 PJA's codec (the covers' JPEGs) keeps its models (about 18 MB) in
 threadvars, which FreePascal does not free when a thread of the host ends:

@@ -27,7 +27,7 @@ library pmpa;
 
 uses
   {$ifdef unix}cthreads,{$endif}{$ifdef windows}pjaheap,{$endif}
-  Classes, SysUtils, pmpablake3, pmpacpu, pmpaformat, pmpacodec, pmpapack, pmpac, pmpasysinfo, pmpastage, pjamodel, ppasysinfo;
+  Classes, SysUtils, pmpablake3, pmpacpu, pmpaformat, pmpacodec, pmpapack, pmpac, pmpasysinfo, pmpastage, pmpareserve, pjamodel, ppasysinfo;
 
 {$L pmpafilter.o}
 {$L pmpa7z.o}
@@ -84,6 +84,7 @@ type
     alloc: function(size: SizeUInt): Pointer; cdecl;
     release: procedure(p: Pointer); cdecl;
     threads: LongInt;
+    room: function: LongInt; cdecl;
   end;
   { 7-Zip's calling convention for its exports and interfaces }
   HRESULT = LongInt;
@@ -119,6 +120,12 @@ begin
   FillChar((p + 4 + len)^, 4, 0);
 end;
 {$endif}
+
+{ pmpa7z.c asks it first in every call of 7-Zip's that makes something }
+function CallRoom: LongInt; cdecl;
+begin
+  Result := Ord(RoomForCall);
+end;
 
 function HostAlloc(size: SizeUInt): Pointer; cdecl;
 begin
@@ -249,7 +256,7 @@ begin
 end;
 
 function OpenPool(threads, packing: LongInt): Pointer; cdecl;
-var p: TPool; k: Integer;
+var p: TPool; k: Integer; room: Pointer;
 begin
   Result := nil;
   p := nil;
@@ -266,7 +273,17 @@ begin
       with the ones it gave; with none, the failure below }
     for k := 0 to threads - 1 do begin
       try
-        p.workers[k] := TPoolThread.Create(True);
+        if not HoldRoom(room) then raise EThread.Create('no memory for a thread');
+        OurThread(True);
+        try
+          p.workers[k] := TPoolThread.Create(True);
+        except
+          OurThread(False);
+          if room <> nil then ThreadStarting(room);
+          raise;
+        end;
+        OurThread(False);
+        ThreadBegun;
       except
         on EThread do begin
           if k = 0 then raise;
@@ -275,7 +292,9 @@ begin
         end;
       end;
       p.workers[k].pool := p;
+      ThreadStarting(room);
       p.workers[k].Start;
+      ThreadStarted;
     end;
     Result := p;
   except
@@ -299,7 +318,17 @@ var p: TPool;
 begin
   p := TPool(pool);
   EnterCriticalSection(p.lock);
-  if p.count = Length(p.queue) then SetLength(p.queue, 2 * Length(p.queue));
+  if p.count = Length(p.queue) then
+    try
+      SetLength(p.queue, 2 * Length(p.queue));
+    except
+      { no memory for a longer queue: this one here and now }
+      LeaveCriticalSection(p.lock);
+      RunJob(job^, p.packing, job^.threads);
+      GiveBackModels;
+      InterLockedExchange(job^.done, 1);
+      Exit;
+    end;
   p.queue[p.count] := job;
   Inc(p.count);
   LeaveCriticalSection(p.lock);
@@ -335,17 +364,14 @@ begin
   Result := VERSION_TEXT;
 end;
 
-{ pmpa_compress and pmpa_decompress run the codec on the caller's thread.
+{ pmpa_compress and pmpa_decompress run the codec on the caller's thread,
+  in functions of their own: RoomForCall comes before any array.
   out and outSize are pointers, not out parameters, so that a null one is
   an error and not a crash. }
-function pmpa_compress(input: PByte; size: SizeUInt; output: PPByte; outSize: PSizeUInt;
-                       threads: LongInt): LongInt; cdecl;
+function DoCompress(input: PByte; size: SizeUInt; output: PPByte; outSize: PSizeUInt;
+                    threads: LongInt): LongInt;
 var pmpa: TBytes; r: TPackResult;
 begin
-  if (output = nil) or (outSize = nil) then Exit(PMPA_E_ARG);
-  output^ := nil; outSize^ := 0;
-  if (input = nil) and (size > 0) then Exit(PMPA_E_ARG);
-  threads := Threads1to64(threads);
   try
     try
       { not MPEG audio, empty, not made smaller, or (a bug) not given back:
@@ -362,14 +388,20 @@ begin
   end;
 end;
 
-function pmpa_decompress(input: PByte; size: SizeUInt; output: PPByte; outSize: PSizeUInt;
-                         maxSize: SizeUInt; threads: LongInt): LongInt; cdecl;
-var original: TBytes; r: TPackResult; cap: QWord; h: THash16;
+function pmpa_compress(input: PByte; size: SizeUInt; output: PPByte; outSize: PSizeUInt;
+                       threads: LongInt): LongInt; cdecl;
 begin
   if (output = nil) or (outSize = nil) then Exit(PMPA_E_ARG);
   output^ := nil; outSize^ := 0;
   if (input = nil) and (size > 0) then Exit(PMPA_E_ARG);
-  threads := Threads1to64(threads);
+  if not RoomForCall then Exit(PMPA_E_MEMORY);
+  Result := DoCompress(input, size, output, outSize, Threads1to64(threads));
+end;
+
+function DoDecompress(input: PByte; size: SizeUInt; output: PPByte; outSize: PSizeUInt;
+                      maxSize: SizeUInt; threads: LongInt): LongInt;
+var original: TBytes; r: TPackResult; cap: QWord; h: THash16;
+begin
   cap := MAX_ORIGINAL;
   if (maxSize > 0) and (maxSize < cap) then cap := maxSize;
   try
@@ -393,14 +425,25 @@ begin
   end;
 end;
 
+function pmpa_decompress(input: PByte; size: SizeUInt; output: PPByte; outSize: PSizeUInt;
+                         maxSize: SizeUInt; threads: LongInt): LongInt; cdecl;
+begin
+  if (output = nil) or (outSize = nil) then Exit(PMPA_E_ARG);
+  output^ := nil; outSize^ := 0;
+  if (input = nil) and (size > 0) then Exit(PMPA_E_ARG);
+  if not RoomForCall then Exit(PMPA_E_MEMORY);
+  Result := DoDecompress(input, size, output, outSize, maxSize, Threads1to64(threads));
+end;
+
 procedure pmpa_free(p: Pointer); cdecl;
 begin
-  FreeMem(p);
+  FreeOrLater(p);
 end;
 
 function pmpa_filter_encode(read: TReadFn; readCtx: Pointer; write: TWriteFn; writeCtx: Pointer;
                            threads: LongInt): LongInt; cdecl;
 begin
+  if not RoomForCall then Exit(PMPA_E_MEMORY);
   try
     Result := pmpafilter_encode(read, readCtx, write, writeCtx, Threads1to64(threads));
   except
@@ -411,6 +454,7 @@ end;
 function pmpa_filter_decode(read: TReadFn; readCtx: Pointer; write: TWriteFn; writeCtx: Pointer;
                            threads: LongInt): LongInt; cdecl;
 begin
+  if not RoomForCall then Exit(PMPA_E_MEMORY);
   try
     Result := pmpafilter_decode(read, readCtx, write, writeCtx, Threads1to64(threads));
   except
@@ -456,6 +500,7 @@ exports
   GetNumberOfMethods, GetMethodProperty, CreateDecoder, CreateEncoder, CreateObject, GetModuleProp;
 
 begin
+  InstallReserve({$ifdef windows}True{$endif});
   IsMultiThread := True;
   { the paths and the C, whatever the host's environment says (the streams
     are the same on every one: only the speed changes) }
@@ -474,7 +519,8 @@ begin
   pmpafilter_host(host);
   host7z.bstr := @MakeBstr;
   host7z.alloc := @HostAlloc;
-  host7z.release := @HostRelease;
+  host7z.release := @pmpa_free;
+  host7z.room := @CallRoom;
   { 7-Zip on 32 bits: fewer, each run's models and its band take memory }
   host7z.threads := CpuCount;
   if host7z.threads > 8 then host7z.threads := 8;

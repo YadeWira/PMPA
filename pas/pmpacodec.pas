@@ -186,7 +186,7 @@ var
 
 implementation
 
-uses {$ifdef PMPA_COSTS} Math, {$endif} pmpaarith, pmpamodel, pmpalimits, pmpaid3, pmpastage, ppacodec, pjacodec, pjav7;
+uses {$ifdef PMPA_COSTS} Math, {$endif} pmpaarith, pmpamodel, pmpalimits, pmpaid3, pmpastage, pmpareserve, ppacodec, pjacodec, pjav7;
 
 const
   LIMIT_STRUCT = 127;   { the structure (kinds, headers, lengths) is steady }
@@ -2271,6 +2271,7 @@ type
     ver: Integer;
     next: LongInt;
     failed: Boolean;
+    noMemory: Boolean;            { and that is why }
   end;
   PBandWork = ^TBandWork;
 
@@ -2300,6 +2301,7 @@ begin
       on e: Exception do
       begin
         {$ifdef PMPA_COSTS} WriteLn(StdErr, 'band: ', e.ClassName, ': ', e.Message); {$endif}
+        if e is EOutOfMemory then w^.noMemory := True;
         w^.failed := True;
       end;
     end;
@@ -2315,7 +2317,17 @@ begin
   repeat
     k := InterlockedIncrement(w^.next) - 1;
     if k >= w^.bands^.n then Break;
-    CodeBand(w, k);
+    { no exception leaves here: on a thread of ours it would end the
+      process, and on the caller's the others would go on without w }
+    try
+      CodeBand(w, k);
+    except
+      on e: Exception do
+      begin
+        if e is EOutOfMemory then w^.noMemory := True;
+        w^.failed := True;
+      end;
+    end;
   until False;
   Result := 0;
 end;
@@ -2324,19 +2336,21 @@ end;
 procedure RunBands(var w: TBandWork; threads: Integer);
 var ids: array of TThreadID; i, extra: Integer;
 begin
-  w.next := 0; w.failed := False;
+  w.next := 0; w.failed := False; w.noMemory := False;
   extra := threads - 1;
   if extra > w.bands^.n - 1 then extra := w.bands^.n - 1;
   if extra < 0 then extra := 0;
   ids := nil;
   SetLength(ids, extra);
-  for i := 0 to extra - 1 do ids[i] := BeginThread(@BandThread, @w);
+  { a thread the system refuses: the others take its bands }
+  for i := 0 to extra - 1 do ids[i] := StartThread(@BandThread, @w);
   BandThread(@w);
   for i := 0 to extra - 1 do
-  begin
-    WaitForThreadTerminate(ids[i], 0);
-    CloseThread(ids[i]);
-  end;
+    if ids[i] <> TThreadID(0) then
+    begin
+      WaitForThreadTerminate(ids[i], 0);
+      CloseThread(ids[i]);
+    end;
 end;
 
 { the stream of d; with live, its bytes also go to live as they come out
@@ -2471,6 +2485,8 @@ begin
     w.decoding := True; w.d := d; w.total := total; w.scan := none;
     w.bands := @b; w.ver := s[0];
     RunBands(w, threads);
+    { no memory says nothing about the stream }
+    if w.noMemory then OutOfMemoryError;
     if w.failed then begin d := nil; Exit(dsBadStream); end;
     Exit(dsOk);
   end;
@@ -2507,19 +2523,20 @@ var v: PVerifier; m: PModel; none: TMpegScan;
 begin
   v := p;
   v^.ok := False;
-  none.Clear;
-  New(m);
+  { no exception leaves a thread: it would end the process }
   try
+    none.Clear;
+    New(m);
     try
       m^.Init(True);
       m^.dec.InitLive(v^.live);
       SetLength(v^.back, v^.total);
       v^.ok := Walk(m^, v^.back, 0, v^.total, none, 0, STREAM_VERSION);
-    except
-      v^.ok := False;
+    finally
+      Dispose(m);
     end;
-  finally
-    Dispose(m);
+  except
+    v^.ok := False;
   end;
   Result := 0;
 end;
@@ -2550,7 +2567,7 @@ begin
     { one band: the check on a second thread, as the stream comes out }
     v.live := TLiveStream.Create;
     v.total := Length(d); v.back := nil; v.ok := False;
-    tid := BeginThread(@VerifierRun, @v);
+    tid := StartThread(@VerifierRun, @v);
     try
       try
         s := Encode(d, scan, STREAM_VERSION, v.live);
@@ -2558,8 +2575,13 @@ begin
         s := nil;
       end;
     finally
-      WaitForThreadTerminate(tid, 0);
-      CloseThread(tid);
+      { whatever stopped Encode, the verifier waits for no more bytes }
+      v.live.Finish;
+      if tid <> TThreadID(0) then
+      begin
+        WaitForThreadTerminate(tid, 0);
+        CloseThread(tid);
+      end;
       v.live.Free;
     end;
     StageEnter(stNone);

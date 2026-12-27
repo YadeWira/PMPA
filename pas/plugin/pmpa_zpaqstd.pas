@@ -43,7 +43,7 @@ library pmpa_zpaqstd;
 
 uses
   {$ifdef unix}cthreads,{$endif}{$ifdef windows}pjaheap,{$endif}
-  SysUtils, pmpac, pmpacodec;
+  SysUtils, pmpac, pmpareserve, pmpacodec;
 
 {$I pmpa1zpaql.inc}
 
@@ -107,11 +107,12 @@ begin
   Result := n + n div 2 + 65536;
 end;
 
-function CodecCompress(src: Pointer; n: SizeUInt; dst: Pointer; cap: SizeUInt; level: LongInt): Int64; cdecl;
+{ in functions of their own, as detection: RoomForCall (pmpareserve) comes
+  before any array }
+function DoCompress(src: Pointer; n: SizeUInt; dst: Pointer; cap: SizeUInt): Int64;
 var
   stream: TBytes;
 begin
-  if (n > MAX_BLOCK) or (src = nil) then Exit(ZS_ERR_DATA);
   try
     if not Pmpa1Encode(AsBytes(src, n), stream) then Exit(ZS_ERR_DATA);
     if SizeUInt(Length(stream)) > cap then Exit(ZS_ERR_DATA);
@@ -123,11 +124,17 @@ begin
   end;
 end;
 
-function CodecDecompress(src: Pointer; n: SizeUInt; dst: Pointer; cap: SizeUInt; param: LongInt): Int64; cdecl;
+function CodecCompress(src: Pointer; n: SizeUInt; dst: Pointer; cap: SizeUInt; level: LongInt): Int64; cdecl;
+begin
+  if (n > MAX_BLOCK) or (src = nil) then Exit(ZS_ERR_DATA);
+  if not RoomForCall then Exit(ZS_ERR_MEMORY);
+  Result := DoCompress(src, n, dst, cap);
+end;
+
+function DoDecompress(src: Pointer; n: SizeUInt; dst: Pointer; cap: SizeUInt): Int64;
 var
   data: TBytes;
 begin
-  if (n > MAX_BLOCK) or (cap > MAX_BLOCK) or (src = nil) then Exit(ZS_ERR_DATA);
   try
     if not Pmpa1Decode(AsBytes(src, n), cap, data) or (SizeUInt(Length(data)) <> cap) then Exit(ZS_ERR_DATA);
     if Length(data) > 0 then Move(data[0], dst^, Length(data));
@@ -136,6 +143,13 @@ begin
     on EOutOfMemory do Result := ZS_ERR_MEMORY;
     on Exception do Result := ZS_ERR_DATA;
   end;
+end;
+
+function CodecDecompress(src: Pointer; n: SizeUInt; dst: Pointer; cap: SizeUInt; param: LongInt): Int64; cdecl;
+begin
+  if (n > MAX_BLOCK) or (cap > MAX_BLOCK) or (src = nil) then Exit(ZS_ERR_DATA);
+  if not RoomForCall then Exit(ZS_ERR_MEMORY);
+  Result := DoDecompress(src, n, dst, cap);
 end;
 
 function CodecQuery(what: LongInt; src: Pointer; n: SizeUInt): Int64; cdecl;
@@ -155,6 +169,7 @@ begin
   Result := 0;
   if (codecName = nil) or (src = nil) or (n > SizeUInt(High(PtrInt))) then Exit;
   if StrComp(codecName, 'pmpa1') <> 0 then Exit;
+  if not RoomForCall then Exit;
   try
     Result := Pmpa1Takes(src, n);
   except
@@ -231,4 +246,6 @@ exports
   zpaqstd_threads_v1 name 'zpaqstd_threads_v1';
 {$endif}
 
+begin
+  InstallReserve({$ifdef windows}True{$endif});
 end.

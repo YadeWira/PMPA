@@ -62,6 +62,7 @@ typedef struct {
   void *(*alloc)(size_t size);
   void (*release)(void *p);
   int threads;    /* when 7-Zip says nothing: the processors, up to 8 */
+  int (*room)(void);  /* 0: no memory even for a call's own needs */
 } host7z_t;
 static host7z_t H7;
 void pmpa7z_host(const host7z_t *h) { H7 = *h; }
@@ -228,6 +229,7 @@ static HRESULT COMCALL c_code(coder_t *c, instream_t *in, outstream_t *out, cons
                               const uint64_t *out_size, progress_t *progress) {
   (void)in_size; (void)out_size;
   if (!in || !out) return E_INVALIDARG;
+  if (!H7.room()) return E_OUTOFMEMORY;
   run_t r = {progress, 0, 0, REPORT_EVERY, S_OK};
   io_t io = {in, out, &r};
   int res = c->encode ? pmpafilter_encode(io_read, &io, io_write, &io, c->threads)
@@ -261,6 +263,7 @@ static HRESULT new_coder(uint32_t index, int encode, const guid_t *iid, void **o
   if (!out) return E_INVALIDARG;
   *out = 0;
   if (index >= NUM_METHODS) return CLASS_E_CLASSNOTAVAILABLE;
+  if (!H7.room()) return E_OUTOFMEMORY;
   coder_t *c = H7.alloc(sizeof *c);
   if (!c) return E_OUTOFMEMORY;
   c->streams = (int)METHODS[index].streams;

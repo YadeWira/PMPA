@@ -130,6 +130,33 @@ case "$(uname -sm) ${CC:-} $FPC" in
     python3 tools/zpaql/test_pmpadec.py "$OUT/seg" $(find $SAMPLES tests/odd -type f | sort) ;;
 esac
 
+echo "== with little memory left: an error, never the end of the host"
+# 0.9.3's libraries fail both. Linux: a 64-bit Python does not load the
+# 32-bit library
+if [ "$(uname -s)" = Linux ] && python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1])' "$LIBF" 2> /dev/null; then
+  LM=
+  for l in "$LIBF" "$(tail -1 "$OUT/plug.log")"; do
+    PMPA_TEST_THREADS=2 python3 pas/tests/check_low_memory.py "$l" tests/mp3/l3_cbr256_nores.mp3 & LM="$LM $!"
+  done
+  for p in $LM; do wait "$p" || { echo "FAIL: with little memory"; exit 1; }; done
+fi
+case "$LIBF" in *.dll)
+  L="$OUT/lowmem"; rm -rf "$L"; mkdir -p "$L"
+  ${CC:-cc} -O1 -static pas/tests/low_memory_win.c -o "$L/low_memory.exe" -lpsapi \
+    || { echo "FAIL: low_memory_win.c did not build"; exit 1; }
+  cp "$LIBF" "$L/lib.dll"
+  cp "$(tail -1 "$OUT/plug.log")" "$L/plugin.dll"
+  LM=
+  # a negative count: the filter, 7-Zip's side
+  for t in "lib 1" "lib 2" "lib -2" "plugin 1"; do
+    # shellcheck disable=SC2086
+    set -- $t
+    cp tests/mp3/l3_cbr256_nores.mp3 "$L/$1$2.mp3"
+    (cd "$L" && ./low_memory.exe "$1.dll" "$1$2.mp3" "$2" 0 80000 1000) & LM="$LM $!"
+  done
+  for p in $LM; do wait "$p" || { echo "FAIL: with little memory"; exit 1; }; done ;;
+esac
+
 echo "== the .pmpa files"
 (cd "$OUT/p" && $SHA * | sed 's/ [ *]/  /' | sort) > "$OUT/pmpa.txt"
 cat "$OUT/pmpa.txt" "$OUT/seg.txt" > "$OUT/all.txt"
