@@ -28,7 +28,7 @@ also use several threads for one file.
 | `codecs/pmpa.so` | Linux |
 | `codecs/pmpa.dll` | Windows, 64-bit zpaq-std |
 | `codecs/pmpa32.dll` | Windows, 32-bit zpaq-std |
-| `codecs/pmpa.dylib` | macOS |
+| `codecs/pmpa.dylib` | macOS (in theory: not tested) |
 
 zpaq-std loads them from the `codecs` folder next to its binary.
 The name in `-sae:pmpa:pmpa1` is the file's, on 32-bit Windows too: there

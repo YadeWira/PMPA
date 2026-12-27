@@ -65,8 +65,9 @@ frame is refused, and `pmpa a` says why ([details][wHandles]).
 ## Install
 
 Download the command for your platform from the [latest release][relLink]:
-Linux (x86-64, x86, arm64; glibc 2.34 or later), macOS (Apple silicon) or
-Windows (x64, and x86 from XP on). Each build is tested by CI on its own
+Linux (x86-64, x86, arm64; glibc 2.34 or later) or Windows (x64, and x86
+from XP on). macOS (Apple silicon) support is theoretical: not tested, and
+with no files in the releases since 0.9.4. Each build is tested by CI on its own
 platform, the Windows ones on Windows 10 and 7 too (x86 on XP as well),
 and a `.pmpa` made on one opens on any other ([installing][wInstall],
 [platforms][wPlat]).

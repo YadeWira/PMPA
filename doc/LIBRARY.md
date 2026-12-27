@@ -106,7 +106,7 @@ once, and no exception leaves the library: errors are return codes.
 
 | function | does |
 |---|---|
-| `pmpa_version()` | `"pmpa 0.9.3"` (`pmpa ` and the release) |
+| `pmpa_version()` | `"pmpa 0.9.4"` (`pmpa ` and the release) |
 | `pmpa_compress(in, size, &out, &out_size, threads)` | an MPEG audio file → a `.pmpa` (the command's format: size and BLAKE3 hash inside; no extension kept); `PMPA_E_NOT_TAKEN` for a file PMPA does not take or does not make smaller |
 | `pmpa_decompress(in, size, &out, &out_size, max_size, threads)` | a `.pmpa` → the original, checked against its size and hash; `PMPA_E_VERSION` for one a newer PMPA wrote |
 | `pmpa_filter_encode(read, ctx, write, ctx, threads)` | the filter: every byte read → its stream, written |
@@ -238,5 +238,5 @@ library exports `GetNumberOfMethods`, `GetMethodProperty`,
 virtual destructor, and gives the module's version, PMPA's: 0.50 for
 0.5.0). Strings handed to 7-Zip are BSTRs of `wchar_t`: OLE's on Windows,
 7-Zip's own layout from `malloc` elsewhere. CI builds the library on all
-six platforms, runs `test_lib`, and on Linux x64 and Windows x64 writes an
+five platforms, runs `test_lib`, and on Linux x64 and Windows x64 writes an
 archive of every sample through a real 7-Zip and extracts it.

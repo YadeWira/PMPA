@@ -4,7 +4,8 @@
 # byte for byte), then packed with the README, the license, NOTICE and the
 # command's manual, and uploaded to the GitHub release of the tag, which is
 # made if it does not exist yet; SHA256SUMS is written from every file the
-# release then holds. As PJA's.
+# release then holds. macOS is supported in theory only: no files for it
+# (macos.yml checks it, by hand). As PJA's.
 #
 # A tag v* runs it. By hand: the tag (or a branch, with publish off) to
 # build; with publish off it only builds, and the packages are the run's
@@ -44,7 +45,6 @@ jobs:
           - { platform: linux-x86_64, os: ubuntu-24.04, cc: clang }
           - { platform: linux-x86, os: ubuntu-24.04 }
           - { platform: linux-arm64, os: ubuntu-24.04-arm, cc: clang }
-          - { platform: macos-arm64, os: macos-latest }
           - { platform: windows-x64, os: windows-latest, fpc: fpc -Px86_64, cc: /c/msys64/mingw64/bin/clang, pkg: mingw-w64-x86_64-clang }
           - { platform: windows-x86, os: windows-latest, fpc: fpc -Pi386, cc: /c/msys64/mingw32/bin/gcc, pkg: mingw-w64-i686-gcc }
     runs-on: ${{ matrix.os }}
@@ -62,9 +62,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libc6:i386 gcc-multilib clang
           scripts/fpc-i386.sh /tmp/fpc-i386
-      - name: Install Free Pascal (macOS)
-        if: runner.os == 'macOS'
-        run: brew install fpc
       - name: Install Free Pascal (win32 and win64)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -91,7 +88,7 @@ jobs:
         run: |
           V=${TAG#v}; P=${{ matrix.platform }}
           case $P in windows-*) EXE=.exe ;; *) EXE= ;; esac
-          case $P in windows-*) LIB=pmpa.dll ;; macos-*) LIB=pmpa.dylib ;; *) LIB=pmpa.so ;; esac
+          case $P in windows-*) LIB=pmpa.dll ;; *) LIB=pmpa.so ;; esac
           D=pmpa-$V-$P; LIBP=pmpa-$V-lib-$P; ZSP=pmpa-$V-zpaqstd-$P
           mkdir -p dist "$D" "$LIBP" "$ZSP"
           cp build/rel/pmpa$EXE README.md LICENSE NOTICE doc/CLI.md "$D/"
@@ -115,7 +112,6 @@ jobs:
           for d in "$D" "$LIBP" "$ZSP"; do
             case $P in
               windows-*) 7z a -tzip -bso0 "dist/$d.zip" "$d" ;;
-              macos-*) tar --uid 0 --gid 0 -czf "dist/$d.tar.gz" "$d" ;;
               *) tar --owner=0 --group=0 -czf "dist/$d.tar.gz" "$d" ;;
             esac
           done

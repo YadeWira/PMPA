@@ -1,7 +1,8 @@
 # Every platform PMPA supports runs the same check (.github/test.sh) and
 # records the SHA-256 of the .pmpa files it wrote; the last job checks that
 # they are the same bytes everywhere. Linux x86-64 also runs the full suite
-# (pas/run_tests.sh), which needs a Unix filesystem.
+# (pas/run_tests.sh), which needs a Unix filesystem. macOS is supported in
+# theory only and has its own workflow, macos.yml, run by hand.
 name: CI
 
 on:
@@ -78,19 +79,6 @@ jobs:
           name: hash-linux-x86
           path: hash.txt
 
-  macos-arm64:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Free Pascal
-        run: brew install fpc
-      - name: Test
-        run: sh .github/test.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: hash-macos-arm64
-          path: hash.txt
-
   windows-x64:
     runs-on: windows-latest
     steps:
@@ -146,7 +134,7 @@ jobs:
           path: hash.txt
 
   determinism:
-    needs: [linux-x64, linux-arm64, linux-x86, macos-arm64, windows-x64, windows-x86]
+    needs: [linux-x64, linux-arm64, linux-x86, windows-x64, windows-x86]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -156,6 +144,7 @@ jobs:
         run: |
           for f in hash-*/*; do echo "$f: $(cat "$f")"; done
           n=$(cat hash-*/* | sort -u | wc -l)
+          [ "$(ls -d hash-*/ | wc -l)" -eq 5 ] || { echo "not five platforms" >&2; exit 1; }
           if [ "$n" -ne 1 ]; then
             echo "the .pmpa files differ between platforms" >&2
             exit 1

@@ -48,5 +48,5 @@ if extra: sys.exit('assets not in the table: %s' % extra)
 if src in assets: rows += ['', '`%s`: the sources of the zpaq-std plugin.' % src]
 tail = ('CI builds and checks every binary on its own platform (`.github/workflows/release.yml`)'
         + ('; libpmpa is checked with its C test and, on Linux x86-64, through a real 7-Zip' if lib else '')
-        + '. `SHA256SUMS` has the checksums. The Linux builds need glibc 2.34 or later. The macOS ones are not signed: run `xattr -d com.apple.quarantine pmpa` after unpacking. More in the wiki: [Installing](%sInstalling), [Releases](%sReleases).' % (W, W))
+        + '. `SHA256SUMS` has the checksums. The Linux builds need glibc 2.34 or later. macOS support is theoretical: not tested, and no files for it. More in the wiki: [Installing](%sInstalling), [Releases](%sReleases).' % (W, W))
 print(notes + '\n\n### Downloads\n\n' + '\n'.join(rows) + '\n\n' + tail)

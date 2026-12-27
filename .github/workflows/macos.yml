@@ -1,0 +1,49 @@
+# macOS (Apple silicon), supported in theory only: GitHub's macOS runners are
+# often not available, so no release waits for them and none carries macOS
+# files. This run, by hand, makes CI's check there (.github/test.sh) and
+# compares the .pmpa files' hash with Linux's.
+name: macOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Free Pascal and clang, and 7-Zip for libpmpa's plugin
+        run: sudo apt-get update && sudo apt-get install -y fpc clang 7zip
+      - name: Test
+        env:
+          CC: clang
+        run: sh .github/test.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hash-linux-x64
+          path: hash.txt
+
+  macos-arm64:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Free Pascal
+        run: brew install fpc
+      - name: Test
+        run: sh .github/test.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hash-macos-arm64
+          path: hash.txt
+
+  same-streams:
+    needs: [linux-x64, macos-arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hash-*
+      - run: cmp hash-linux-x64/hash.txt hash-macos-arm64/hash.txt
