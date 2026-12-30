@@ -62,6 +62,18 @@ done
 [ "$n" -ge 41 ] || { echo "FAIL: only $n samples"; exit 1; }
 echo "$n samples back byte for byte"
 
+echo "== the frozen streams"
+# covers a newer vendored PPA would write in a stream version that releases
+# since 0.9.0 do not read (interlaced, a palette): the .pmpa of 0.9.4
+for f in tests/frozen/*.mp3; do
+  b=$(basename "$f" .mp3)
+  "$OUT/pmpa$EXE" a -q "$f" -o "$OUT/$b.pmpa"
+  cmp "tests/frozen/$b.pmpa" "$OUT/$b.pmpa" || { echo "FAIL: $b: not the .pmpa of 0.9.4"; exit 1; }
+  "$OUT/pmpa$EXE" x -q "tests/frozen/$b.pmpa" -o "$OUT/$b.mp3"
+  cmp "$f" "$OUT/$b.mp3" || { echo "FAIL: $b does not come back"; exit 1; }
+done
+echo "PNG covers: the .pmpa of 0.9.4"
+
 echo "== libpmpa"
 sh pas/lib/build.sh "$OUT/lib" > "$OUT/lib.log" 2>&1 || { cat "$OUT/lib.log"; echo "FAIL: libpmpa did not build"; exit 1; }
 LIBF=$(tail -1 "$OUT/lib.log")

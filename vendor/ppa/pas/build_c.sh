@@ -61,8 +61,13 @@ ZNGF="-DDISABLE_RUNTIME_CPU_DETECTION -include $HERE/ppazngmangle.h -I$OUT/zng-g
 # entry in a COMDAT section of each object, which FreePascal's internal
 # linker drops as unused and then fails on (internal error 200603061);
 # the small model reaches it directly (zlib-ng is the only C here that
-# shares data between its objects)
-case "$($CC -dumpmachine 2>/dev/null)" in x86_64-*mingw*|x86_64-*windows*) ZNGF="$ZNGF -mcmodel=small" ;; esac
+# shares data between its objects). clang makes the same entries for its
+# auto-import of data whatever the model: -fno-auto-import (found by PMPA,
+# which vendors PPA, 20/12/2026)
+case "$($CC -dumpmachine 2>/dev/null)" in x86_64-*mingw*|x86_64-*windows*)
+  ZNGF="$ZNGF -mcmodel=small"
+  case "$($CC --version 2>/dev/null)" in *clang*) ZNGF="$ZNGF -fno-auto-import" ;; esac ;;
+esac
 for f in deflate deflate_fast deflate_huff deflate_medium deflate_quick deflate_rle deflate_slow deflate_stored \
          trees insert_string insert_string_roll adler32 zutil \
          arch/generic/adler32_c arch/generic/adler32_fold_c arch/generic/compare256_c arch/generic/slide_hash_c; do

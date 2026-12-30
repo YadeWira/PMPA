@@ -2034,6 +2034,12 @@ begin
   if Result > maxv then Result := -1;
 end;
 
+const
+  { the newest PPA stream version in a PMPA stream of version 12: PPA
+    0.9.1's, what every release since 0.9.0 reads. PPA has newer ones since
+    its 0.9.2: writing them would take a new PMPA stream version }
+  PPA_VERSION_12 = 7;
+
 { version 8: an ID3v2 tag (len bytes at pos), its JPEG pictures through
   PJA: how many; for each, the bytes before it, its raw length, how its
   bytes are in the file (pmpaid3's MODE_*), since version 12 its kind
@@ -2060,7 +2066,7 @@ begin
       st := nil;
       try
         if pics[k].kind = PIC_PNG then
-          ok := ppacodec.Compress(pics[k].img, st, why, stats)
+          ok := ppacodec.Compress(pics[k].img, st, why, stats, True, 1, -1, PPA_VERSION_12)
         else
         begin
           r := pjacodec.Compress(pics[k].img, st, True, 1, False, True, True);

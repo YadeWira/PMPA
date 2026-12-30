@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The zpaq-std plugin, or libpmpa, with little memory left: a call may fail,
 with its error, but never end the host's process, hang or give wrong bytes,
-and the next call, with memory again, works (pas/pmpareserve.pas).
+and the next call, with memory again, works (pjareserve.pas).
 
     check_low_memory.py <pmpa.so> <file> ...
 

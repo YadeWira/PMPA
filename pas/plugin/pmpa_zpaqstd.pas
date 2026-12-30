@@ -43,7 +43,7 @@ library pmpa_zpaqstd;
 
 uses
   {$ifdef unix}cthreads,{$endif}{$ifdef windows}pjaheap,{$endif}
-  SysUtils, pmpac, pmpareserve, pmpacodec;
+  SysUtils, pmpac, pjareserve, pmpacodec;
 
 {$I pmpa1zpaql.inc}
 
@@ -107,7 +107,7 @@ begin
   Result := n + n div 2 + 65536;
 end;
 
-{ in functions of their own, as detection: RoomForCall (pmpareserve) comes
+{ in functions of their own, as detection: RoomForCall (pjareserve) comes
   before any array }
 function DoCompress(src: Pointer; n: SizeUInt; dst: Pointer; cap: SizeUInt): Int64;
 var

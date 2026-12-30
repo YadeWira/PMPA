@@ -34,7 +34,7 @@ Flags past the stored flag, and versions past 1, are refused
 | 9 | 0.4.0 to 0.5.x (version 8's layout, the pictures through PJA 0.9.8, which may write streams PJA 0.6 cannot read) | every release since 0.4.0 |
 | 10 | 0.6.0 to 0.7.x (Layer III's values before their side information, a new model in C; the filler, `main_data_begin` and the other bytes modelled anew) | every release since 0.6.0 |
 | 11 | 0.8.0 to 0.8.2 (version 10 with a lighter model of Layer III's values: 7 counters in place of 13, the long mantissas' low bits by one counter) | every release since 0.8.0 |
-| 12 | 0.9.0 and later, the version the freeze fixes (version 11, and the PNG pictures in ID3v2 tags through PPA 0.9.1; the JPEG ones through PJA 0.9.18) | every release since 0.9.0 |
+| 12 | 0.9.0 and later, the version the freeze fixes (version 11, and the PNG pictures in ID3v2 tags through PPA, its stream versions up to 7; the JPEG ones through PJA) | every release since 0.9.0 |
 
 A version past its own is refused as `FutureVersion` before it is decoded,
 never read as something else. A stream version that is published is never
@@ -51,10 +51,12 @@ unmodified in `vendor/pja` (0.6.2 in PMPA 0.2.0, 0.6.3 in 0.3.0, 0.9.8 in
 0.4.0 and 0.5.0, 0.9.9 from 0.5.1 to 0.8.2, which writes 0.9.8's bytes: on 55 real covers 0.9.8 writes the very bytes 0.6.3 did, but for a
 JPEG cut short it may write a stream 0.6.3 cannot read: hence version 9). PJA froze
 those stream versions in its 0.9.0. From PMPA 0.9.0 the PJA is the one PPA
-vendors (`vendor/ppa/vendor/pja`, 0.9.18), which reads every stream those
+vendors (`vendor/ppa/vendor/pja`: 0.9.18, and 0.9.25 since PMPA 0.9.5), which reads every stream those
 did. Version 12 holds a PNG picture as a PPA codec stream (PPA froze its
-formats in its 0.9.0), written by PPA 0.9.1 vendored unmodified in
-`vendor/ppa`. A later PJA or PPA that wrote other streams would be a new
+formats in its 0.9.0), written by PPA vendored unmodified in `vendor/ppa`
+(0.9.1, and 0.9.4 since PMPA 0.9.5) in its stream version 7 at most: PPA has
+newer ones since its 0.9.2, which PMPA 0.9.0 to 0.9.4 would refuse
+(`tests/frozen` holds two covers they would change). A later PJA or PPA that wrote other streams would be a new
 PMPA stream version.
 
 ## The library and 7-Zip

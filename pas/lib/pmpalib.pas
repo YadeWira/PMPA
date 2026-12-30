@@ -27,7 +27,7 @@ library pmpa;
 
 uses
   {$ifdef unix}cthreads,{$endif}{$ifdef windows}pjaheap,{$endif}
-  Classes, SysUtils, pmpablake3, pmpacpu, pmpaformat, pmpacodec, pmpapack, pmpac, pmpasysinfo, pmpastage, pmpareserve, pjamodel, ppasysinfo;
+  Classes, SysUtils, pmpablake3, pmpacpu, pmpaformat, pmpacodec, pmpapack, pmpac, pmpasysinfo, pmpastage, pjareserve, pjamodel, ppasysinfo;
 
 {$L pmpafilter.o}
 {$L pmpa7z.o}

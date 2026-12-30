@@ -14,7 +14,7 @@ mkdir -p "$OUT" "$OUT/cli"
 
 echo "== source guards"
 python3 "$PAS/collisions.py" "$PAS"
-# the 7-Zip plugin's module version is the command's (0.9.1 -> 0.91)
+# the 7-Zip plugin's module version is the command's (0.9.4 -> 0.94)
 V=$(sed -n "s/^  VERSION = '\(.*\)';/\1/p" "$PAS/ppasysinfo.pas")
 MV=$(echo "$V" | awk -F. '{print $2*10+$3}'); MM=$(echo "$V" | cut -d. -f1)
 grep -q "(${MM}u << 16) | ${MV}u;" "$PAS/lib/ppa7z.c" || { echo "FAIL: ppa7z.c's module version is not $V"; exit 1; }
@@ -212,6 +212,10 @@ PPA_TEST_MAX=1 "$OUT/test_codec" "$PPA/tests/adam7" 11 | tail -1
 PPA_TEST_LEVEL=2 "$OUT/test_codec" "$PPA/tests/adam7" 11 | tail -1
 PPA_TEST_LEVEL=1 "$OUT/test_codec" "$PPA/tests/adam7" 11 | tail -1
 PPA_TEST_MODEL=adam "$OUT/test_codec" "$PPA/tests/adam7" 11 | tail -1
+# palettes of more than 16 colours (tests/pal): their PLTE as differences (stream version 9)
+"$OUT/test_codec" "$PPA/tests/pal" 2 | tail -1
+PPA_TEST_LEVEL=1 "$OUT/test_codec" "$PPA/tests/pal" 2 | tail -1
+PPA_TEST_MAX=1 "$OUT/test_codec" "$PPA/tests/pal" 2 | tail -1
 for d in "${dirs[@]}"; do "$OUT/test_codec" "$d" 1 | tail -1; done
 
 echo "== layer 7: the .ppa file and the command"
@@ -228,13 +232,45 @@ tail -1 "$OUT/damaged3.txt"; grep -q ', 0 failures' "$OUT/damaged3.txt"
 # the Adam7 model's decoder on damaged streams (tests/adam7, each sample with it)
 PPA_TEST_MODEL=adam "$OUT/test_format_fast" "$PPA/tests/adam7" > "$OUT/damaged7.txt" 2>&1 || { cat "$OUT/damaged7.txt"; exit 1; }
 tail -1 "$OUT/damaged7.txt"; grep -q ', 0 failures' "$OUT/damaged7.txt"
+# the palettes' differences (stream version 9) on damaged streams
+"$OUT/test_format_fast" "$PPA/tests/pal" > "$OUT/damaged9.txt" 2>&1 || { cat "$OUT/damaged9.txt"; exit 1; }
+tail -1 "$OUT/damaged9.txt"; grep -q ', 0 failures' "$OUT/damaged9.txt"
 $FPC -O3 -dPPA_FAST -dPJA_FAST -Fu"$PAS" -Fi"$PAS" -Fu"$PPA/vendor/pja/pas" -Fi"$PPA/vendor/pja/pas" -Fo"$OUT/c" -FU"$OUT/cli" -o"$OUT/ppa" "$PAS/ppacli.pas" > "$OUT/fpc.log" 2>&1 \
   || { cat "$OUT/fpc.log"; exit 1; }
 (cd "$PPA" && sh pas/tests/cli.sh "$OUT/ppa" "$OUT/clitest")
+# the slow model's budget of tables at its least (PPA_TEST_TABLES_MB=1: one
+# band's tables at a time, the other threads waiting): the same .ppa as
+# without it, and every file back, on 4 threads
+rm -rf "$OUT/budget"; mkdir -p "$OUT/budget/a" "$OUT/budget/b" "$OUT/budget/x"
+"$OUT/ppa" a -3 -q -th 4 -o "$OUT/budget/a/" "$PPA"/tests/png/* > /dev/null 2>&1 || true
+PPA_TEST_TABLES_MB=1 "$OUT/ppa" a -3 -q -th 4 -o "$OUT/budget/b/" "$PPA"/tests/png/* > /dev/null 2>&1 || true
+diff -r "$OUT/budget/a" "$OUT/budget/b"
+PPA_TEST_TABLES_MB=1 "$OUT/ppa" x -q -th 4 -o "$OUT/budget/x/" "$OUT/budget/b/"*.ppa
+nb=0
+for f in "$OUT/budget/b/"*.ppa; do
+  n=$(basename "$f" .ppa); o=$(ls "$PPA/tests/png/$n".* | head -1)
+  cmp -s "$o" "$OUT/budget/x/$(basename "$o")" || { echo "budget: $n not back"; exit 1; }
+  nb=$((nb + 1))
+done
+echo "budget of tables at 1 MiB, 4 threads: $nb files, the same .ppa, every one back"
+# tests/pal: written as stream version 9 (PAL_VERSION) at every level, and back;
+# tests/png's 16-colour palette stays an older version (nothing to gain)
+rm -rf "$OUT/pal"; mkdir -p "$OUT/pal/x"
+for lv in 1 3 5; do
+  "$OUT/ppa" a -$lv -q -f -o "$OUT/pal/" "$PPA"/tests/pal/*.png "$PPA/tests/png/palette.png"
+  "$OUT/ppa" x -q -f -o "$OUT/pal/x/" "$OUT/pal/"*.ppa
+  for f in "$PPA"/tests/pal/*.png "$PPA/tests/png/palette.png"; do
+    b=$(basename "$f" .png)
+    cmp -s "$f" "$OUT/pal/x/$b.png" || { echo "pal: $b not back at -$lv"; exit 1; }
+    v=$("$OUT/ppa" info "$OUT/pal/$b.ppa" | sed -n 's/.*stream_version: //p')
+    case $b in palette) [ "$v" -lt 9 ] ;; *) [ "$v" = 9 ] ;; esac || { echo "pal: $b at -$lv is stream version $v"; exit 1; }
+  done
+done
+echo "palettes: tests/pal as stream version 9 at -1, -3 and -5, palette.png (16 colours) older, every file back"
 # the samples inside the binary (ppa selftest) are this code's .ppa
 python3 "$PPA/tools/gen_selftest.py" --check "$OUT/ppa"
 
-echo "== the zpaq-std plugin (codecs ppa1 and ppa2): their ZPAQL decoders, the query's memory, the library"
+echo "== the zpaq-std plugin (codecs ppa1, ppa2 and ppa3): their ZPAQL decoders, the query's memory, the library"
 # the decoder compiled from pas/plugin/zpaql/ is the .inc's; zpaqlc's own tests
 python3 "$PPA/tools/zpaql/gen_ppadec.py" --check
 python3 "$PPA/tools/zpaql/test_zpaqlc.py" | tail -1
@@ -258,5 +294,22 @@ python3 "$PAS/tests/probe_plugin.py" "$OUT/ppa_plugin.so" --need-refusals "$PPA/
 for d in "${dirs[@]}"; do python3 "$PAS/tests/probe_plugin.py" "$OUT/ppa_plugin.so" "$d" | tail -1; done
 # ppa2: the JNGs and the MNGs holding one, through the plugin and its ZPAQL
 python3 "$PAS/tests/probe_ppa2.py" "$OUT/ppa_plugin.so" "$PPA"/tests/png/*.jng "$PPA"/tests/jng/* --vm 2
+# the plugin on zpaq-std's short-lived threads: what a thread keeps (PJA's
+# models of a JNG) given back, the memory flat round after round
+python3 "$PAS/tests/check_plugin_threads.py" "$OUT/ppa_plugin.so" 1 "$PPA/tests/jng/alpha8.jng"
+python3 "$PAS/tests/check_plugin_threads.py" "$OUT/ppa_plugin.so" 0 "$PPA/tests/png/rgb8.png"
+# and with little memory left: an error, never the end of the process
+# (PJA's pjareserve; ppa1 and ppa2)
+python3 "$PAS/tests/check_low_memory.py" "$OUT/ppa_plugin.so" "$PPA/tests/png/rgba8.png"
+python3 "$PAS/tests/check_low_memory.py" "$OUT/ppa_plugin.so" "$PPA/tests/png/color.jng"
+# ppa3: the files ppa1 takes, each image static or fast, through the plugin
+# and its ZPAQL; the fast model's ZPAQL against PPA's own decoder, image by
+# image (dump_streams with every image of the fast model)
+python3 "$PAS/tests/probe_ppa3.py" "$OUT/ppa_plugin.so" "$PPA"/tests/png/{gray8,rgb8,rgba8,interlaced,idat_split,apng3,bad_crc_trailer}.png --vm 3
+$FPC -O2 -Fu"$PAS" -Fi"$PAS" -Fu"$PPA/vendor/pja/pas" -Fi"$PPA/vendor/pja/pas" -Fo"$OUT/c" -FU"$OUT" -FE"$OUT" \
+  "$PAS/tests/dump_streams.pas" > "$OUT/fpc.log" 2>&1 || { cat "$OUT/fpc.log"; exit 1; }
+rm -rf "$OUT/dumpfast"
+PPA_DUMP_MODEL=fast "$OUT/dump_streams" "$OUT/dumpfast" "$PPA"/tests/png/{gray8,rgb8,rgba8,interlaced,apng3}.png | tail -1 | cut -c1-80
+python3 "$PPA/tools/zpaql/test_model_zl.py" py "$OUT/dumpfast" --fast | tail -1
 
 echo "all green"

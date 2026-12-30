@@ -610,12 +610,12 @@ bytes start with PNG's signature (`89 50 4E 47 0D 0A 1A 0A`) as it finds a
 JPEG, and the tag codes each picture's kind (`F_PICKIND`, one bit:
 `PIC_JPEG` or `PIC_PNG`) after its mode. A PNG's bytes (from the
 signature to the frame's end, unsynchronisation undone) go to the vendored
-PPA 0.9.1 (`vendor/ppa`: `ppacodec.Compress` with its defaults, what `ppa
-a` does, verified; `ppacodec.Decompress`, capped at the raw length); its
+PPA (`vendor/ppa`: `ppacodec.Compress` with its defaults and stream
+version 7 at most, what PPA 0.9.1's `ppa a` does, verified; `ppacodec.Decompress`, capped at the raw length); its
 stream is kept as a JPEG's PJA stream is, its length and then its bytes at
 even odds. A PNG PPA does not take, or does not make smaller, stays bytes.
 
-PPA brings its own PJA (0.9.18; two do not fit in one program), so the
+PPA brings its own PJA (0.9.18 then; two do not fit in one program), so the
 JPEG pictures go through it too: it writes, for the covers of the set, the
 streams 0.9.9 wrote, and it reads every stream earlier PMPA releases hold.
 

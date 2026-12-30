@@ -220,7 +220,7 @@ also be `PMPA_E_NOT_TAKEN`, or a larger stream with a cover left as it
 was), and the host goes on. Up to 0.9.3 it could damage the host's heap on
 Windows, or end its process there and on Linux: FreePascal's runtime writes
 through the nil a heap returns, and needs memory to raise an exception.
-`pas/pmpareserve.pas` (PJA 0.9.25's) keeps small blocks for that, and looks
+PJA's `pjareserve.pas` (vendored) keeps small blocks for that, and looks
 for room before each call and each thread. The tests are
 `pas/tests/low_memory_win.c` and `check_low_memory.py`.
 
