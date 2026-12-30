@@ -1,7 +1,7 @@
 /* libpmpa or the zpaq-std plugin with little memory left, on Windows: a call
    may fail, with its error, but never end the host's process, damage its
    heap, hang or give wrong bytes, and the next call, with memory again,
-   works (pas/pjareserve.pas; check_low_memory.py is Linux's).
+   works (the vendored pjareserve.pas; check_low_memory.py is Linux's).
 
        low_memory_win <pmpa.dll> <file> <threads> <from KB> <to KB> <step KB>
 
