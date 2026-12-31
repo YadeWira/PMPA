@@ -109,8 +109,14 @@ begin
     except
       on e: Exception do
         if InterlockedIncrement(sh^.failed) = 1 then begin
-          sh^.failure := e.ClassName + ': ' + e.Message;
           sh^.noMemory := e is EOutOfMemory;
+          { the message takes memory too: with none, an exception from here
+            would leave the pool with its threads still on sh }
+          try
+            sh^.failure := e.ClassName + ': ' + e.Message;
+          except
+            sh^.noMemory := True;
+          end;
         end;
     end;
   until False;

@@ -51,10 +51,10 @@ unmodified in `vendor/pja` (0.6.2 in PMPA 0.2.0, 0.6.3 in 0.3.0, 0.9.8 in
 0.4.0 and 0.5.0, 0.9.9 from 0.5.1 to 0.8.2, which writes 0.9.8's bytes: on 55 real covers 0.9.8 writes the very bytes 0.6.3 did, but for a
 JPEG cut short it may write a stream 0.6.3 cannot read: hence version 9). PJA froze
 those stream versions in its 0.9.0. From PMPA 0.9.0 the PJA is the one PPA
-vendors (`vendor/ppa/vendor/pja`: 0.9.18, and 0.9.25 since PMPA 0.9.5), which reads every stream those
+vendors (`vendor/ppa/vendor/pja`: 0.9.18, 0.9.25 in PMPA 0.9.5, 0.9.26 since 0.9.6), which reads every stream those
 did. Version 12 holds a PNG picture as a PPA codec stream (PPA froze its
 formats in its 0.9.0), written by PPA vendored unmodified in `vendor/ppa`
-(0.9.1, and 0.9.4 since PMPA 0.9.5) in its stream version 7 at most: PPA has
+(0.9.1, 0.9.4 in PMPA 0.9.5, 0.9.5 since 0.9.6) in its stream version 7 at most: PPA has
 newer ones since its 0.9.2, which PMPA 0.9.0 to 0.9.4 would refuse
 (`tests/frozen` holds two covers they would change). A later PJA or PPA that wrote other streams would be a new
 PMPA stream version.

@@ -1,8 +1,24 @@
-# PJA 0.9.25: the zpaq-std plugin, vendored
+# PJA 0.9.26: the zpaq-std plugin, vendored
 
-PJA (https://github.com/YadeWira/PJA), tag `v0.9.25`, commit `227c84a`:
+PJA (https://github.com/YadeWira/PJA), tag `v0.9.26`, commit `888e108780019c162b5e722476fdbed5def64d9e`:
 only the sources the zpaq-std plugin is built from. MIT (`LICENSE`);
 `NOTICE` has the third-party notes.
+
+## What is new in 0.9.26
+
+Not urgent: two more faults with no memory left while threads run. The 31
+codecs write and read the same streams with the same ZPAQL, and take what
+0.9.25's took. No new files. Changed in files of this directory:
+`pjaj2kcs`, `pjathread`, `pjacodec` (the version).
+
+- JPEG 2000 (`pjaj2kcs.pas`): when an error could not even be written
+  down, the call left without waiting for its other threads, or a part
+  that failed counted as good;
+- `pjathread.pas`: no memory for a thread's event ended a lock of
+  FreePascal's, and no later thread could be created.
+
+The plugin's own reserve (`pjareserve.pas`) has room for both cases, so
+they need that used up too.
 
 ## What is new in 0.9.25
 
@@ -445,7 +461,7 @@ target. The C first (`pas/build_c.sh <dir> [flags]`: `-O3 -fwrapv
 `{$L pjasysc.o}` and `{$L b3chunks.o}` find the objects. From this directory:
 
 ```sh
-export PJA_COMMIT=227c84a
+export PJA_COMMIT=888e108780019c162b5e722476fdbed5def64d9e
 ```
 
 Linux x86_64 (position-independent C, `-fPIC`, and `-Cg`):

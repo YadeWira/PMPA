@@ -52,7 +52,7 @@ uses SysUtils, pmpampeg, pmpal3, pmpahuff, pmpal12;
 
 const
   STREAM_VERSION = 12;
-  PMPA_VERSION = '0.9.5';
+  PMPA_VERSION = '0.9.6';
 
 type
   TEncodeStatus = (

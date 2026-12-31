@@ -54,23 +54,27 @@ implementation
 uses pjareserve;
 
 class function TJoinThread.NewInstance: TObject;
-var held: Pointer;
+var held: Pointer; event: PRTLEvent;
 begin
   if not HoldRoom(held) then raise EThread.Create('no memory for a thread');
+  event := nil;
   try
+    { before the thread exists: started at once, it may end before the
+      inherited constructor returns. Here, not in Create: nothing may raise
+      there before the inherited one (pja, PJA 0.9.26) }
+    event := RTLEventCreate;
     Result := inherited NewInstance;
   except
+    if event <> nil then RTLEventDestroy(event);
     if held <> nil then ThreadStarting(held);
     raise;
   end;
   TJoinThread(Result).room := held;
+  TJoinThread(Result).doneEvent := event;
 end;
 
 constructor TJoinThread.Create(CreateSuspended: Boolean);
 begin
-  { before the thread exists: started at once, it may end before the
-    inherited constructor returns }
-  doneEvent := RTLEventCreate;
   OurThread(True);
   try
     inherited Create(CreateSuspended);
