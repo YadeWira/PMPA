@@ -89,6 +89,7 @@ enum {
   MIN_RUN = 3,                  /* frames in a row to take a run */
   PAD_MAX = 65536,              /* zero bytes after an ID3v2 tag, before the frames */
   WINDOW = 1 << 20,             /* the encoder's first buffer */
+  LINKED = 512,                 /* frames in a row that use the ones before, for a new file to show */
   RAW_RUN = 1 << 18,            /* the longest record 00 */
   RAW_LONG = 64 << 20,          /* the longest record 02 */
   AHEAD_BYTES = 64 << 20,       /* the files' bytes in the pool at most */
@@ -176,14 +177,22 @@ static int file_start(const uint8_t *p, uint32_t len) {
   return 36 + 4 <= len && p[36] == 'V' && p[37] == 'B' && p[38] == 'R' && p[39] == 'I';
 }
 
+/* a Layer III frame's main_data_begin: how far back in the frames before it
+   its data starts; -1 for the other layers, which have none */
+static int data_begin(const uint8_t *p) {
+  const uint8_t *s = p + 4 + (p[1] & 1 ? 0 : 2);
+  if (((p[1] >> 1) & 3) != 1) return -1;
+  return ((p[1] >> 3) & 3) == 3 ? s[0] << 1 | s[1] >> 7 : s[0];
+}
+
 /* p[0..n): where a run may start (an ID3v2 tag, or a frame's header). Its
    length up to its last frame (and an ID3v1 tag after it), EXT_MORE if n
    bytes are not enough to tell and the input goes on, EXT_NOT if no run
    starts there. x keeps where it got to between calls on the same run with
    more bytes each time (start it as EXT_START), so that a long run is
    walked once. */
-typedef struct { size_t i, start; int frames; uint32_t key; } ext_t;
-static const ext_t EXT_START = {0, 0, -1, 0};
+typedef struct { size_t i, start; int frames, linked; uint32_t key; } ext_t;
+static const ext_t EXT_START = {0, 0, -1, 0, 0};
 static ptrdiff_t mpeg_extent(const uint8_t *p, size_t n, int eof, ext_t *x) {
   if (x->frames < 0) {                       /* where the frames start */
     size_t t = id3v2_len(p, n);
@@ -210,6 +219,12 @@ static ptrdiff_t mpeg_extent(const uint8_t *p, size_t n, int eof, ext_t *x) {
     }
     if (len && i + len > MAX_FILE) len = 0;  /* cut: the rest is another run */
     if (len && x->frames && file_start(p + i, len)) len = 0;   /* another file's first frame */
+    /* and one with no such header (since 0.9.6): a file's first frame has
+       no data before it to use, and with the encoders that write no header
+       every later one does. Other encoders let go of that data now and
+       then inside a file, so it takes LINKED frames in a row that used it:
+       9 cuts too many in 1.25 million frames of 527 files. */
+    if (len && x->linked >= LINKED && data_begin(p + i) == 0) len = 0;
     if (len && i + len < n) {                /* what follows it */
       int f = follows(p + i + len, n - i - len, x->frames ? x->key : key);
       if (f < 0 && !eof) return EXT_MORE;
@@ -223,6 +238,7 @@ static ptrdiff_t mpeg_extent(const uint8_t *p, size_t n, int eof, ext_t *x) {
     }
     if (!x->frames) x->key = key;
     x->frames++;
+    x->linked = data_begin(p + i) > 0 ? x->linked + 1 : 0;
     x->i = i + len;
   }
 }

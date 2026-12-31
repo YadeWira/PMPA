@@ -28,7 +28,10 @@ type
   protected
     procedure DoTerminate; override;
   public
-    constructor Create(CreateSuspended: Boolean);
+    { the event here, before there is an object: nothing may raise in a
+      constructor before the inherited one, or FreePascal's TThread.Destroy
+      breaks every later thread (as PJA 0.9.26) }
+    class function NewInstance: TObject; override;
     destructor Destroy; override;
     { WaitFor without its 100 ms naps; only for a thread that was started }
     procedure Join;
@@ -36,12 +39,19 @@ type
 
 implementation
 
-constructor TJoinThread.Create(CreateSuspended: Boolean);
+class function TJoinThread.NewInstance: TObject;
+var event: PRTLEvent;
 begin
   { before the thread exists: started at once, it may end before the
-    inherited constructor returns }
-  doneEvent := RTLEventCreate;
-  inherited Create(CreateSuspended);
+    constructor returns }
+  event := RTLEventCreate;
+  try
+    Result := inherited NewInstance;
+  except
+    RTLEventDestroy(event);
+    raise;
+  end;
+  TJoinThread(Result).doneEvent := event;
 end;
 
 destructor TJoinThread.Destroy;

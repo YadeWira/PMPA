@@ -67,7 +67,18 @@ the same stream again, and LZMA2 finds it. A set of 218 MP3 with 24
 duplicates (133.9 MB, from PJA's author): LZMA2 alone 100,699,035 B, 0.9.0's
 filter and LZMA2 109,059,003 (8% larger), now 84,610,095 (16% smaller than
 LZMA2 alone). The sets without copies: the same, or 0.02% larger (the
-corpus). Files with no such header still run together.
+corpus).
+
+Since 0.9.6 it also ends before a Layer III frame with no such header when
+that frame uses no earlier frame's data (`main_data_begin` 0) and the 512
+before it all did: the first frame of a file has none to use, and the
+encoders that write no header use it in every later frame (15 of the 16
+such files among 527). Those 16 files, each twice (57.6 MB): LZMA2 alone
+27,376,840 B, 0.9.5's filter and LZMA2 37,211,182, now 23,893,424; each
+once, 27,372,360, 23,346,803 and 23,017,020. Inside a file the rule cuts 9
+times in 1.25 million frames. A file that never uses earlier data, Layer I
+and II, and a file after a shorter one than 512 frames still run together.
+The stream is the same: every release since 0.9.0 reads it.
 
 ### The stream
 

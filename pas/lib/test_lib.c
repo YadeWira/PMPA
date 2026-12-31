@@ -321,6 +321,41 @@ int main(int argc, char **argv) {
     }
     check(found, "an MP3 with an Info frame for the copy check", "");
   }
+  {   /* the same with no Info frame (since 0.9.6): the sample's frames after
+         it, the first that uses no earlier data and then, again and again,
+         those that do, past the 512 in a row the filter asks for */
+    int found = 0;
+    for (int a = 1; a < argc && !found; a++) {
+      if (!strstr(argv[a], "l3_cbr128_44k_joint")) continue;
+      size_t n = 0, i = 0, m = 0;
+      unsigned char *d = slurp(argv[a], &n), *two = malloc(2 * 700 * 418);
+      int frames = 0;
+      if (!d || !two) break;
+      while (frames < 600) {
+        size_t len = i + 6 <= n ? 417 + ((d[i + 2] >> 1) & 1) : 0;
+        if (!len || i + len > n) {
+          if (!frames) break;
+          i = 0;
+          continue;
+        }
+        int back = d[i + 4] << 1 | d[i + 5] >> 7;
+        if (i && (frames ? back > 0 : back == 0)) { memcpy(two + m, d + i, len); m += len; frames++; }
+        i += len;
+      }
+      memcpy(two + m, two, m);
+      src_t i1 = {two, m, 0, 1 << 20}, i2 = {two, 2 * m, 0, 1 << 20};
+      dst_t e1 = {0}, e2 = {0};
+      int ok = frames == 600 && pmpa_filter_encode(rd, &i1, wr, &e1, 1) == PMPA_OK &&
+               pmpa_filter_encode(rd, &i2, wr, &e2, 1) == PMPA_OK;
+      size_t body = e1.n > 6 ? e1.n - 6 : 0;
+      ok = ok && body > 0 && e1.n < m && e2.n == 6 + 2 * body &&
+           memcmp(e2.d + 5, e1.d + 5, body) == 0 && memcmp(e2.d + 5 + body, e1.d + 5, body) == 0;
+      check(ok, "filter: a file with no Info frame twice in a row, the same records twice", argv[a]);
+      found = 1;
+      free(d); free(two); free(e1.d); free(e2.d);
+    }
+    check(found, "an MP3 for the copy check with no Info frame", "");
+  }
   /* the same stream on one thread: the same bytes */
   {
     src_t in = {all, alln, 0, 1 << 20};
